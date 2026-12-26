@@ -33,7 +33,7 @@ Hands-off but honest. It does the work for the user, yet every sentence it write
 - Fill: answers form questions from the profile, resume and job; leaves consent, diversity and personal questions to the user.
 - Automation: opt-in; research, email, notes, fill and submit; can take new matches by itself, up to 100 companies a day, at most two roles per company a week, never a listing flagged by Scam Shield. (Code identifiers still say `autopilot`.)
 - Outreach goes only to founders and hiring people, or the hiring inbox when none has an address.
-- Technical: React 19 + TypeScript + Vite, Dexie (IndexedDB), lucide-react icons, Geist fonts bundled locally (MV3 CSP: no remote fonts or scripts). The content script must stay self-contained.
+- Technical: React 19 + TypeScript + Vite, Dexie (IndexedDB), lucide-react icons, the Inter font bundled locally (MV3 CSP: no remote fonts or scripts). The content script must stay self-contained.
 - Undecided: in-portal apply on Naukri and Internshala.
 
 ## Brand Commitments

@@ -9,7 +9,7 @@ import { dueFollowupStage, FOLLOWUP_DAYS, followupText, gmailComposeUrl, markFol
 import { NOTE_LIMIT } from '../../services/people/linkedinNote';
 import type { Stage, TrackerRow } from '../../services/tracker';
 import type { GoTo } from '../App';
-import { Empty, Segmented, timeAgo, useCopy } from '../ui';
+import { Avatar, Empty, Segmented, timeAgo, useCopy } from '../ui';
 
 type Filter = 'needs' | 'active' | 'replied' | 'all';
 const LABEL: Record<Stage, string> = { 'needs-you': 'Needs you', working: 'Working', replied: 'Replied', applied: 'Applied', contacted: 'Written to', closed: 'Closed' };
@@ -19,6 +19,13 @@ const inFilter: Record<Filter, (s: Stage) => boolean> = {
   replied: (s) => s === 'replied',
   all: () => true,
 };
+
+const GROUPS: { title: string; has: (s: Stage) => boolean }[] = [
+  { title: 'Needs you', has: inFilter.needs },
+  { title: 'Replied', has: inFilter.replied },
+  { title: 'In progress', has: inFilter.active },
+  { title: 'Closed', has: (s) => s === 'closed' },
+];
 
 async function openForm(row: TrackerRow) {
   if (row.auto?.tabId !== undefined) {
@@ -69,23 +76,23 @@ export function TrackerItem({ row, settings }: { row: TrackerRow; settings: User
 
   const action =
     need?.kind === 'form' ? (
-      <button className="btn sm primary" onClick={() => openForm(row)}>Finish</button>
+      <button className="btn sm strong" onClick={() => openForm(row)}>Finish</button>
     ) : need?.kind === 'followup' ? (
-      <button className="btn sm primary" onClick={() => followUp(need.message)}>{copied === need.message.id ? 'Copied' : need.message.channel === 'linkedin' ? 'Copy it' : 'Follow up'}</button>
+      <button className="btn sm strong" onClick={() => followUp(need.message)}>{copied === need.message.id ? 'Copied' : need.message.channel === 'linkedin' ? 'Copy it' : 'Follow up'}</button>
     ) : need?.kind === 'note' ? (
-      <button className="btn sm primary" onClick={() => setOpen(true)}>See note</button>
+      <button className="btn sm strong" onClick={() => setOpen(true)}>See note</button>
     ) : need?.kind === 'submit' ? (
-      <button className="btn sm primary" onClick={() => setJobStatus(row.opened!.id, 'applied')}><Check /> I did</button>
+      <button className="btn sm strong" onClick={() => setJobStatus(row.opened!.id, 'applied')}><Check /> I did</button>
     ) : null;
 
   return (
     <article className="track">
       <div className="row">
         <button type="button" className="track-main" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <i className={`stage ${row.stage}`} aria-hidden="true" />
+          <Avatar name={row.company || row.title}><i className={`stage ${row.stage}`} /></Avatar>
           <span className="grow">
             <span className="h2 truncate">{row.company || 'Company'} <span className="muted">{row.title}</span></span>
-            <span className="small muted truncate"><span className="sr">{LABEL[row.stage]}. </span>{need?.text || row.summary} · {timeAgo(row.at)}</span>
+            <span className={`small muted ${need ? 'two-lines' : 'truncate'}`}><span className="sr">{LABEL[row.stage]}. </span>{need?.text || row.summary} · {timeAgo(row.at)}</span>
           </span>
           {!action && <ChevronDown className="chev" />}
         </button>
@@ -191,6 +198,10 @@ export function TrackerView({ rows, settings, goTo }: { rows: TrackerRow[]; sett
   const [limit, setLimit] = useState(40);
   const shown = rows.filter((r) => inFilter[filter](r.stage));
 
+  // The whole list reads in the order it matters: what waits for the user comes first.
+  const listed = shown.slice(0, limit);
+  const groups = GROUPS.map((g) => ({ ...g, items: filter === 'all' ? listed.filter((r) => g.has(r.stage)) : g === GROUPS[0] ? listed : [] })).filter((g) => g.items.length);
+
   const checkReplies = async () => {
     setChecking(true);
     try {
@@ -225,14 +236,19 @@ export function TrackerView({ rows, settings, goTo }: { rows: TrackerRow[]; sett
         value={filter}
         onChange={setFilter}
         options={[
-          { value: 'needs', label: `Needs you ${count('needs') || ''}`.trim() },
-          { value: 'active', label: `Active ${count('active') || ''}`.trim() },
-          { value: 'replied', label: `Replied ${count('replied') || ''}`.trim() },
+          { value: 'needs', label: 'Needs you', n: count('needs') },
+          { value: 'active', label: 'Active', n: count('active') },
+          { value: 'replied', label: 'Replied', n: count('replied') },
           { value: 'all', label: 'All' },
         ]}
       />
       {shown.length ? (
-        <div className="list">{shown.slice(0, limit).map((r) => <TrackerItem key={r.key} row={r} settings={settings} />)}</div>
+        groups.map(({ title, items }) => (
+          <section className="part" key={title}>
+            {filter === 'all' && <div className="part-head"><h2 className="h1">{title} <span className="n">{items.length}</span></h2></div>}
+            <div className="list">{items.map((r) => <TrackerItem key={r.key} row={r} settings={settings} />)}</div>
+          </section>
+        ))
       ) : (
         <p className="quiet">{filter === 'needs' ? 'Nothing needs you. Hirivo has it.' : filter === 'replied' ? 'No replies yet. Hirivo reminds you to follow up on day 4 and day 9.' : 'Nothing in progress.'}</p>
       )}

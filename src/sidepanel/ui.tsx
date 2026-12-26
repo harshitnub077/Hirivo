@@ -59,7 +59,7 @@ export function Segmented<T extends string>({
   label,
   variant,
 }: {
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; n?: number }[];
   value: T;
   onChange: (v: T) => void;
   label: string;
@@ -67,6 +67,7 @@ export function Segmented<T extends string>({
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [ready, setReady] = React.useState(false);
+  const shape = options.map((o) => `${o.label}${o.n ?? ''}`).join(); // a new count moves the options
   React.useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -85,12 +86,12 @@ export function Segmented<T extends string>({
       ro?.disconnect();
       cancelAnimationFrame(id);
     };
-  }, [value, options.length]);
+  }, [value, shape]);
   return (
     <div ref={ref} className={clsx('seg', variant, ready && 'ready')} role="group" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
-          {o.label}
+          {o.label}{o.n ? <span className="n"> {o.n}</span> : null}
         </button>
       ))}
     </div>
@@ -153,6 +154,63 @@ export function CountUp({ value, suffix = '', duration = 650 }: { value: number;
   );
 }
 
+/** Two letters to find a company or person by. Square for companies, round for people. The letters
+ * are drawn by CSS, so they are never read out or copied with the name beside them. */
+export function Avatar({ name, person, children }: { name: string; person?: boolean; children?: React.ReactNode }) {
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  const letters = (words.length > 1 ? words[0][0] + words[person ? words.length - 1 : 1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
+  return <span className={clsx('avatar', person && 'person')} data-letters={letters} aria-hidden="true">{children}</span>;
+}
+
+/** The match score as a dial that fills to its value. */
+export function Score({ value, tone, title }: { value: number; tone: Tone; title?: string }) {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  return (
+    <span className={clsx('dial', tone)} title={title} role="img" aria-label={`Match score ${v} out of 100`}>
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="17.5" pathLength={100} />
+        <circle cx="20" cy="20" r="17.5" pathLength={100} className="fill" style={{ '--v': v, strokeDasharray: `${v} 100` } as React.CSSProperties} />
+      </svg>
+      <b>{v}</b>
+    </span>
+  );
+}
+
+/** A thin line of progress. Without a value it only says that something is happening. */
+export function Progress({ value, label }: { value?: number; label: string }) {
+  return (
+    <div className={clsx('progress', value === undefined && 'open')} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+      <i style={value === undefined ? undefined : { transform: `scaleX(${value / 100})` }} />
+    </div>
+  );
+}
+
+/** Rows that are on their way, in the shape they will have. */
+export function SkeletonRows({ n = 3 }: { n?: number }) {
+  return (
+    <div className="list" aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="match ghost">
+          <div className="match-top"><span className="skeleton sq" /><span className="grow stack"><span className="skeleton" style={{ width: '58%' }} /><span className="skeleton" style={{ width: '82%' }} /></span></div>
+          <span className="skeleton" style={{ width: '40%' }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Closes a row before it leaves the list, so the rows below move up instead of jumping. */
+export async function collapse(el: HTMLElement | null): Promise<void> {
+  if (!el?.animate || reducedMotion() || document.hidden) return;
+  el.style.overflow = 'hidden';
+  const box = getComputedStyle(el);
+  const a = el.animate(
+    [{ height: `${el.offsetHeight}px`, paddingTop: box.paddingTop, paddingBottom: box.paddingBottom, opacity: 1 }, { height: '0px', paddingTop: 0, paddingBottom: 0, opacity: 0 }],
+    { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+  );
+  await Promise.race([a.finished.catch(() => undefined), new Promise((r) => setTimeout(r, 320))]);
+}
+
 export function Callout({ tone = 'neutral', children }: { tone?: Tone; children: React.ReactNode }) {
   return <div className={clsx('callout', tone !== 'neutral' && tone)}>{children}</div>;
 }
@@ -175,9 +233,9 @@ export function useCopy(): [string | null, (key: string, text: string) => void] 
 export function timeAgo(ms: number): string {
   const s = Math.round((Date.now() - ms) / 1000);
   if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86400)} d ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}\u00a0min\u00a0ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}\u00a0h\u00a0ago`;
+  return `${Math.floor(s / 86400)}\u00a0d\u00a0ago`;
 }
 
 /** Per-job scratch state that survives switching tabs (the Now view unmounts on a non-job tab)

@@ -28,7 +28,6 @@ export async function searchBoth(settings: UserSettings): Promise<void> {
 /** Internships, jobs, or both. One choice, the same on every screen. */
 export function KindFilter({ settings, jobs, onChange }: { settings: UserSettings; jobs: DiscoveredJob[]; onChange?: () => void }) {
   const count = (kind: JobKind) => jobs.filter(ofKind(kind)).length;
-  const label = (kind: JobKind) => (count(kind) ? `${KIND_LABEL[kind]} ${count(kind)}` : KIND_LABEL[kind]);
   return (
     <Segmented<JobKind | 'both'>
       label="Internships or jobs"
@@ -36,8 +35,8 @@ export function KindFilter({ settings, jobs, onChange }: { settings: UserSetting
       onChange={(v) => (void patchSettings({ matchKind: v === 'both' ? undefined : v }), onChange?.())}
       options={[
         { value: 'both', label: 'All' },
-        { value: 'internship', label: label('internship') },
-        { value: 'fulltime', label: label('fulltime') },
+        { value: 'internship', label: KIND_LABEL.internship, n: count('internship') },
+        { value: 'fulltime', label: KIND_LABEL.fulltime, n: count('fulltime') },
       ]}
     />
   );

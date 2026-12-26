@@ -5,6 +5,7 @@ import { db, JobSnapshot } from '../db';
 import { getSettings } from '../db/settings';
 import { buildTracker } from '../services/tracker';
 import { Mark } from './ui';
+import { Toaster } from './toast';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ConnectionsView } from './views/ConnectionsView';
 import { HomeView } from './views/HomeView';
@@ -173,6 +174,7 @@ export const App: React.FC = () => {
         {shown === 'settings' && <SettingsView page={settingsPage} onPage={setSettingsPage} settings={settings} resume={resume ?? null} facts={facts} voiceProfile={voiceProfile} goTo={goTo} />}
         </ErrorBoundary>
       </main>
+      <Toaster />
 
       {shown !== 'setup' && (
         <nav className={at < 0 ? 'tabbar none' : 'tabbar'} aria-label="Main" style={{ '--i': Math.max(0, at), '--n': TABS.length } as React.CSSProperties}>

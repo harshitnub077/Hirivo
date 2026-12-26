@@ -175,7 +175,7 @@ export function SettingsView({ page, onPage, settings, resume, facts, voiceProfi
     const hasKey = Boolean(settings.groqApiKey || settings.geminiApiKey || settings.openrouterApiKey);
     const item = (id: SettingsPage, icon: React.ReactNode, status: string, tone: 'good' | 'warn' | '' = '') => (
       <button key={id} type="button" className="setting" onClick={() => go(id)}>
-        {icon}
+        <span className="glyph">{icon}</span>
         <span className="h2 grow">{TITLE[id]}</span>
         <span className={`small ${tone || 'muted'} truncate`}>{status}</span>
         <ChevronRight className="muted" />

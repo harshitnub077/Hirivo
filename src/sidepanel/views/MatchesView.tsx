@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bookmark, BookmarkCheck, ChevronDown, ExternalLink, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Check, ChevronDown, ExternalLink, Link2, Search, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { db, type DiscoveredJob, type UserSettings, type WatchlistCompany } from '../../db';
 import { isLinkedInPost, linkedInPostSearchUrl } from '../../services/contacts/linkedinPosts';
-import { getMatchProfile, isOnLinkedIn, linkedInFirst, searchDefaults, setJobStatus, SITE_COUNT, spread } from '../../services/discover';
+import { getMatchProfile, isOnLinkedIn, linkedInFirst, searchDefaults, setJobStatus, spread } from '../../services/discover';
 import { linkedInJobsPage } from '../../services/discover/sources/linkedin';
 import { kindOf } from '../../services/discover/roles';
 import { quietReason } from '../../services/discover/region';
@@ -11,13 +11,14 @@ import { postsWebSearchUrl } from '../../services/hiringPosts';
 import { relevantPosts } from '../../services/linkedinCompany';
 import { openUrl } from '../../services/outreach';
 import type { GoTo } from '../App';
-import { Callout, Empty, Field, Segmented, timeAgo, toneForScore } from '../ui';
+import { toast } from '../toast';
+import { Avatar, Callout, collapse, Empty, Field, Progress, Score, Segmented, SkeletonRows, timeAgo, toneForScore } from '../ui';
 import { AutopilotButton } from './AutopilotViews';
 import { KIND_LABEL, KindFilter, ofKind, searchBoth, searchCovers, shownKind } from './KindFilter';
 import { LeadDetails, Link, Post } from './LeadDetails';
 import { PageBar, type PageBarProps } from './PageBar';
 import { SearchCard } from './SearchCard';
-import { progressText, useSearch } from './useSearch';
+import { progressText, progressValue, useSearch } from './useSearch';
 import { WatchlistPanel } from './WatchlistPanel';
 
 type Filter = 'new' | 'saved' | 'companies';
@@ -38,6 +39,7 @@ export function MatchesView({ settings, watchlist, hasResume, pageBar, goTo }: {
   const [sort, setSort] = useState<Sort>('best');
   const [typed, setTyped] = useState('');
   const [filtering, setFiltering] = useState(false);
+  const [finding, setFinding] = useState(false);
   const [showLimited, setShowLimited] = useState(false);
   const [showFakes, setShowFakes] = useState(false);
   const [limit, setLimit] = useState(30);
@@ -75,7 +77,7 @@ export function MatchesView({ settings, watchlist, hasResume, pageBar, goTo }: {
   const inPlace = (j: DiscoveredJob) => place === 'all' || (j.region ?? 'india') === place;
   const filtered = trusted.filter((j) => inPlace(j) && (!quiet || quietReason(j)) && (!paid || (j.salary && !/unpaid/i.test(j.salary))));
   const narrowed = [place !== 'all', quiet, paid].filter(Boolean).length;
-  const clear = () => (setPlace('all'), setQuiet(false), setPaid(false), setTyped(''));
+  const clear = () => (setFinding(false), setPlace('all'), setQuiet(false), setPaid(false), setTyped(''));
   const fresh = filtered.filter((j) => j.openTo !== 'limited');
   const limited = filtered.filter((j) => j.openTo === 'limited');
   const saved = real.filter((j) => j.status === 'saved');
@@ -100,7 +102,7 @@ export function MatchesView({ settings, watchlist, hasResume, pageBar, goTo }: {
     <div className="view">
       <SearchCard settings={settings} running={running} onSearch={search} />
       <PageBar {...pageBar} saveOnly onSaved={() => setFilter('saved')} />
-      {running ? <p className="small muted" aria-live="polite">{progressText(run)}</p> : searchError ? <Callout tone="caution">{searchError}</Callout> : summary && <Callout tone="ok">{summary}</Callout>}
+      {running ? <div className="searching"><p className="small muted" aria-live="polite">{progressText(run)}</p><Progress value={progressValue(run)} label="Search progress" /></div> : searchError ? <Callout tone="caution">{searchError}</Callout> : summary && <Callout tone="ok">{summary}</Callout>}
 
       <KindFilter settings={settings} jobs={filter === 'saved' ? all.filter((j) => j.status === 'saved') : all.filter(forKind)} onChange={() => setLimit(30)} />
 
@@ -110,21 +112,29 @@ export function MatchesView({ settings, watchlist, hasResume, pageBar, goTo }: {
         value={filter}
         onChange={setFilter}
         options={[
-          { value: 'new', label: `New ${trusted.filter((j) => j.openTo !== 'limited').length + posts.filter((j) => j.status === 'new').length || ''}`.trim() },
-          { value: 'saved', label: `Saved ${saved.length || ''}`.trim() },
+          { value: 'new', label: 'New', n: trusted.filter((j) => j.openTo !== 'limited').length + posts.filter((j) => j.status === 'new').length },
+          { value: 'saved', label: 'Saved', n: saved.length },
           { value: 'companies', label: newRoles ? `Companies · ${newRoles} new` : 'Companies' },
         ]}
       />
 
-      {filter !== 'companies' && all.length > 0 && (
-        <div className="row" style={{ gap: 6 }}>
-          <input type="search" className="grow" value={typed} onChange={(e) => (setTyped(e.target.value), setLimit(30))} placeholder="Title, company or skill" aria-label="Search your matches" />
-          {filter === 'new' && from !== 'posts' && (
-            <button type="button" className={`btn${narrowed ? ' on' : ''}`} aria-expanded={filtering} onClick={() => setFiltering(!filtering)}>
-              <SlidersHorizontal /> Filters{narrowed ? ` ${narrowed}` : ''}
+      {filter === 'new' && (
+        <div className="toolbar">
+          <div className="row grow" style={{ gap: 6 }} role="group" aria-label="Where from">
+            {([['linkedin', 'LinkedIn', 'Jobs on LinkedIn', fromLinkedIn.length], ['posts', 'Posts', 'Hiring posts', posts.length + companyPosts.length], ['other', 'Other', 'Other sites', others.length]] as const).map(([f, label, full, n]) => (
+              <button key={f} type="button" className={`chip${from === f ? ' on' : ''}`} aria-pressed={from === f} aria-label={`${full}${n ? `, ${n}` : ''}`} title={full} onClick={() => (setPicked(f), setLimit(30))}>{label} {n > 0 && <span className="n">{n}</span>}</button>
+            ))}
+          </div>
+          {all.length > 0 && <button type="button" className={`btn sm icon${q ? ' on' : ' ghost'}`} aria-label="Search your matches" title="Search your matches" aria-expanded={finding || !!q} onClick={() => (setFinding(!(finding || q)), setTyped(''))}>{finding || q ? <X /> : <Search />}</button>}
+          {all.length > 0 && from !== 'posts' && (
+            <button type="button" className={`btn sm icon${narrowed ? ' on' : ' ghost'}`} aria-label={narrowed ? `Filters, ${narrowed} on` : 'Filters'} title="Filters" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}>
+              <SlidersHorizontal />{narrowed > 0 && <span className="badge">{narrowed}</span>}
             </button>
           )}
         </div>
+      )}
+      {all.length > 0 && (filter === 'saved' ? saved.length > 5 || !!q : filter === 'new' && (finding || !!q)) && (
+        <input type="search" className="fade-in" autoFocus={filter === 'new'} value={typed} onChange={(e) => (setTyped(e.target.value), setLimit(30))} placeholder="Title, company or skill" aria-label="Search your matches" />
       )}
       {filter === 'new' && filtering && from !== 'posts' && (
         <div className="note stack fade-in">
@@ -146,13 +156,6 @@ export function MatchesView({ settings, watchlist, hasResume, pageBar, goTo }: {
           <label className="row small"><input type="checkbox" checked={quiet} onChange={(e) => (setQuiet(e.target.checked), setLimit(30))} /> Less competition: up to 25 applicants, or a team of up to 50</label>
           <label className="row small"><input type="checkbox" checked={paid} onChange={(e) => (setPaid(e.target.checked), setLimit(30))} /> Says what it pays</label>
           {narrowed > 0 && <button className="linklike small" style={{ alignSelf: 'flex-start' }} onClick={clear}>Clear filters</button>}
-        </div>
-      )}
-      {filter === 'new' && (
-        <div className="row wrap" style={{ gap: 6 }} role="group" aria-label="Where from">
-          {([['linkedin', 'LinkedIn', fromLinkedIn.length], ['posts', 'Hiring posts', posts.length + companyPosts.length], ['other', 'Other sites', others.length]] as const).map(([f, label, n]) => (
-            <button key={f} type="button" className={`chip${from === f ? ' on' : ''}`} aria-pressed={from === f} onClick={() => (setPicked(f), setLimit(30))}>{label} {n || ''}</button>
-          ))}
         </div>
       )}
       {filter === 'new' && kind && !covered && !running && (
@@ -216,13 +219,15 @@ export function MatchesView({ settings, watchlist, hasResume, pageBar, goTo }: {
           {filter === 'saved' && saved.length > 1 && (
             <AutopilotButton jobs={saved.map((j) => ({ url: j.url, title: j.title, company: j.company }))} settings={settings} goTo={goTo} label={`Let Hirivo handle all ${saved.length}`} className="btn primary block" />
           )}
-          {loaded && shown.length === 0 && !covered && !running && filter === 'new' ? null : loaded && shown.length === 0 ? (
+          {loaded && shown.length === 0 && !covered && !running && filter === 'new' ? null : loaded && shown.length === 0 && running && filter === 'new' && !narrowed && !q ? (
+            <SkeletonRows />
+          ) : loaded && shown.length === 0 ? (
             <Empty
-              icon={<Search className={running ? 'pulse' : undefined} />}
-              title={running ? `Searching ${SITE_COUNT} job sites…` : filter === 'saved' ? 'Nothing saved' : hasRoles ? (narrowed || q ? 'Nothing here with these filters' : kind ? `No new ${KIND_LABEL[kind].toLowerCase()}` : 'No new matches') : 'What are you looking for?'}
-              action={running || filter !== 'new' ? undefined : !hasRoles ? <button className="btn primary" onClick={() => goTo('setup')}>Finish setup</button> : narrowed || q ? <button className="btn" onClick={clear}>Clear filters</button> : undefined}
+              icon={<Search />}
+              title={filter === 'saved' ? 'Nothing saved' : hasRoles ? (narrowed || q ? 'Nothing here with these filters' : kind ? `No new ${KIND_LABEL[kind].toLowerCase()}` : 'No new matches') : 'What are you looking for?'}
+              action={filter !== 'new' ? undefined : !hasRoles ? <button className="btn primary" onClick={() => goTo('setup')}>Finish setup</button> : narrowed || q ? <button className="btn" onClick={clear}>Clear filters</button> : undefined}
             >
-              {running ? 'LinkedIn takes a minute or two.' : filter === 'saved' ? 'Tap the bookmark on a match, or save jobs and hiring posts from a page you have open.' : hasRoles ? 'Try more days, all of India, or another role. Hirivo looks again every 2 hours.' : 'Pick a role and Hirivo starts searching.'}
+              {filter === 'saved' ? 'Tap the bookmark on a match, or save jobs and hiring posts from a page you have open.' : hasRoles ? 'Try more days, all of India, or another role. Hirivo looks again every 2 hours.' : 'Pick a role and Hirivo starts searching.'}
             </Empty>
           ) : (
             <div className="list">{shown.slice(0, limit).map((j) => <MatchRow key={j.id} job={j} settings={settings} goTo={goTo} />)}</div>
@@ -254,33 +259,46 @@ export function MatchRow({ job, settings, goTo }: { job: DiscoveredJob; settings
   const [details, setDetails] = useState(false);
   const poster = job.posting?.poster;
   const intern = kindOf(job) === 'internship';
-  const meta = [job.company, job.location, job.distanceKm ? `${job.distanceKm} km` : '', job.postedAt ? timeAgo(job.postedAt) : '', isOnLinkedIn(job) ? '' : job.sourceLabel].filter(Boolean).join(' · ');
+  const row = useRef<HTMLElement>(null);
+  const meta = [job.location, job.distanceKm ? `${job.distanceKm} km` : '', job.postedAt ? timeAgo(job.postedAt) : '', isOnLinkedIn(job) ? '' : job.sourceLabel].filter(Boolean).join(' · ');
   const few = quietReason(job);
   const open = OPEN_TO[job.openTo ?? 'india'];
-  const why = [few, job.salary, job.smallTeamReason && !few?.startsWith('Team') ? job.smallTeamReason : job.smallTeamReason?.split(' · ').slice(0, -1).join(' · '), ...job.matchReasons.filter((r) => !/^(Internship|Posted in|Small team)/.test(r) && r !== job.salary)].filter(Boolean).slice(0, 3).join(' · ');
+  const team = job.smallTeamReason?.split(' · ') ?? [];
+  const facts = [!/\bintern/i.test(job.title) && intern ? 'Internship' : '', job.salary, few, ...(few?.startsWith('Team') ? team.slice(0, -1) : team)].filter(Boolean).slice(0, 4);
+  const why = job.matchReasons.filter((r) => !/^(Internship|Posted in|Small team)/.test(r) && r !== job.salary).slice(0, 3 - Math.min(1, facts.length)).join(' · ');
+  // Hiring posts stay listed when saved; everything else leaves this list.
+  const move = async (to: DiscoveredJob['status'], said: string) => {
+    if (to === 'dismissed' || !isLinkedInPost(job.url)) await collapse(row.current);
+    await setJobStatus(job.id, to);
+    toast(said, () => setJobStatus(job.id, job.status));
+  };
   return (
-    <article className="match">
-      <div className="row" style={{ alignItems: 'flex-start' }}>
+    <article className="match" ref={row}>
+      <div className="match-top">
+        <Avatar name={job.company || job.title} />
         <div className="grow">
           <h3 className="h2">{job.title}</h3>
-          <div className="small muted">{!/\bintern/i.test(job.title) && intern ? 'Internship · ' : ''}{meta}</div>
+          <div className="small muted"><span className="who">{job.company}</span>{meta && ` · ${meta}`}</div>
         </div>
-        <span className={`fit ${toneForScore(job.score, { good: 70, ok: 45 })}`} title="How well it matches your roles and skills, out of 100">{job.score}</span>
+        <Score value={job.score} tone={toneForScore(job.score, { good: 70, ok: 45 })} title="How well it matches your roles and skills, out of 100" />
       </div>
-      <div className="small joburl"><Link url={job.url} /></div>
-      {poster && <div className="small">{job.posting?.shared ? 'Shared by' : 'Posted by'} <b>{poster.name}</b>{poster.role && <span className="muted"> · {poster.role}</span>}</div>}
+      {facts.length > 0 && <div className="tags">{facts.map((f) => <span key={f} className="tag">{f}</span>)}</div>}
+      <div className="lines small">
+        {poster && <div><UserRound aria-hidden="true" /><span>{job.posting?.shared ? 'Shared by' : 'Posted by'} <b>{poster.name}</b>{poster.role && <span className="muted"> · {poster.role}</span>}</span></div>}
+        <div className="joburl"><Link2 aria-hidden="true" /><Link url={job.url} /></div>
+        {why && <div className="why"><Check aria-hidden="true" /><span>{why}</span></div>}
+      </div>
       {open && <div className={`small ${job.openTo === 'limited' ? 'warn caution' : 'muted'}`}>{job.openTo === 'limited' ? `${open} ${job.location || 'another country'}.` : open}</div>}
-      {why && <div className="small why">{why}</div>}
       {job.scamNote && job.scamLevel !== 'clear' && (
         <div className={`small warn ${job.scamLevel}`}><b>{job.scamLevel === 'risk' ? (job.record ? 'Doubtful company.' : 'Likely fake.') : 'Check this one.'}</b> {job.scamNote}</div>
       )}
-      <div className="row" style={{ gap: 6 }}>
+      <div className="row actions">
         <AutopilotButton jobs={[{ url: job.url, title: job.title, company: job.company }]} settings={settings} goTo={goTo} compact />
-        <button className="btn sm" onClick={async () => { if (job.kind !== 'company') await setJobStatus(job.id, 'applying'); await openUrl(job.url); }} title={`Open on ${job.sourceLabel}`}>Open</button>
+        <button className="btn sm ghost" onClick={async () => { if (job.kind !== 'company') await setJobStatus(job.id, 'applying'); await openUrl(job.url); }} title={`Open on ${job.sourceLabel}`}>Open</button>
         <button className="btn sm ghost" aria-expanded={details} onClick={() => setDetails(!details)}>Details <ChevronDown className="chev" /></button>
         <span className="spacer" />
-        <button className="btn sm icon ghost" aria-label={saved ? 'Remove from saved' : 'Save'} title={saved ? 'Remove from saved' : 'Save'} onClick={() => setJobStatus(job.id, saved ? 'new' : 'saved')}>{saved ? <BookmarkCheck /> : <Bookmark />}</button>
-        <button className="btn sm icon ghost" aria-label="Not interested" title="Not interested" onClick={() => setJobStatus(job.id, 'dismissed')}><X /></button>
+        <button className="btn sm icon ghost" aria-label={saved ? 'Remove from saved' : 'Save'} title={saved ? 'Remove from saved' : 'Save'} onClick={() => move(saved ? 'new' : 'saved', saved ? 'Moved back to New' : `Saved ${job.title}`)}>{saved ? <BookmarkCheck /> : <Bookmark />}</button>
+        <button className="btn sm icon ghost" aria-label="Not interested" title="Not interested" onClick={() => move('dismissed', `Hidden: ${job.title}`)}><X /></button>
       </div>
       {details && <LeadDetails job={job} />}
     </article>

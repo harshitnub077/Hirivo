@@ -5,13 +5,13 @@ colors:
   ink: "#ededef"
   ink-2: "#b6b7bd"
   muted: "#8b8c94"
-  paper: "#08090a"
-  surface: "#0e0f11"
-  surface-2: "#141518"
-  surface-3: "#1b1c20"
+  paper: "#09090b"
+  surface: "#111214"
+  surface-2: "#17181b"
+  surface-3: "#202126"
   well: "#0b0c0e"
-  line: "#1d1e22"
-  line-strong: "#2a2b31"
+  line: "#1f2024"
+  line-strong: "#2d2e35"
   hover: "rgb(255 255 255 / 0.04)"
   press: "rgb(255 255 255 / 0.07)"
   brand: "#4bc994"
@@ -46,57 +46,57 @@ colors:
   light-risk-soft: "rgb(191 42 29 / 0.07)"
 typography:
   wordmark:
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "15px"
     fontWeight: 600
     letterSpacing: "-0.025em"
   headline:
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
-    fontSize: "17px"
-    fontWeight: 600
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontSize: "22px"
+    fontWeight: 640
     lineHeight: 1.28
     letterSpacing: "-0.022em"
   title:
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "13.5px"
     fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "-0.012em"
   body:
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.5
-    fontFeature: "'ss01', 'cv11'"
+    fontFeature: "'normal'"
   body-small:
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "12.5px"
     fontWeight: 400
     lineHeight: 1.5
   label:
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "12px"
     fontWeight: 500
     lineHeight: 1.5
   value:
-    fontFamily: "'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "14px"
     fontWeight: 600
     lineHeight: 1.15
     letterSpacing: "-0.015em"
   score:
-    fontFamily: "'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "28px"
     fontWeight: 600
     lineHeight: 1
     letterSpacing: "-0.04em"
     fontFeature: "'tnum'"
   numeric:
-    fontFamily: "'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     letterSpacing: "-0.02em"
     fontFeature: "'tnum'"
   mono-small:
-    fontFamily: "'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace"
+    fontFamily: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "11px"
     fontWeight: 400
     letterSpacing: "-0.01em"
@@ -104,13 +104,13 @@ rounded:
   xs: "4px"
   sm: "6px"
   md: "8px"
-  lg: "12px"
+  lg: "14px"
   full: "999px"
 spacing:
   row-gap: "8px"
   stack: "10px"
   block: "12px"
-  gutter: "14px"
+  gutter: "16px"
   section: "16px"
 components:
   button-primary:
@@ -223,19 +223,20 @@ components:
 
 **Creative North Star: "The Precise Dark Instrument"**
 
-Hirivo's side panel is a measuring instrument, not a stack of cards. A neutral near-black ground carries three surface steps that are told apart by 1px hairlines rather than shadows; every number is set in Geist Mono with tabular figures, and colour is spent only where it carries meaning: jade for verified, primary and selected, amber for caution, coral for risk. The craft benchmark is the category standard for a dark productivity tool: Linear's calm hierarchy, Raycast's dense lists, Geist's strictness.
+Hirivo's side panel is a measuring instrument. A neutral near-black ground carries three surface steps that are told apart by 1px hairlines rather than shadows; every number uses tabular figures, and colour is spent only where it carries meaning: jade for verified, primary and selected, amber for caution, coral for risk. The craft benchmark is the category standard for a dark productivity tool: Linear's calm hierarchy, Raycast's dense lists, Geist's strictness.
 
-The panel lives at 360-420px, so density is the point. Top-level blocks run full-bleed and are split by a hairline; lists are rows with a hover fill and inset dividers, not boxes. Headings are ink, not muted labels. Motion follows one grammar (a 140ms state change, a 200ms movement, ease-out-expo), with longer reveals kept for data that has just been measured, and all of it collapses under reduced motion.
+The panel lives at 360-420px, so density is the point. A section is a heading and one quiet surface; its rows are split by hairlines and fill on hover. Headings are ink, not muted labels. Motion follows one grammar (a 140ms state change, a 220ms movement, ease-out-expo), with longer reveals kept for data that has just been measured, and all of it collapses under reduced motion.
 
 Dark is the default. The light theme is a full, independently tuned token set (deeper jade, darker amber and coral for AA on white), not an inversion. The green check mark and the lowercase "hirivo" wordmark are fixed brand assets and stay as they are. Rejected on purpose: every block boxed in a rounded, shadowed card; gradient glows; pill soup; neon-hacker styling.
 
 **Key Characteristics:**
 - Neutral near-black ground with three surface steps and 1px hairlines; flat by default.
-- Geist for text, Geist Mono tabular figures for every number.
+- Inter for everything: its display cut at heading sizes, tabular figures for every number.
 - One jade primary action per view; state colour sits on values, not surfaces.
-- Full-bleed hairline sections and row lists instead of cards.
+- Sections: a heading and one surface, rows split by hairlines. Never a card per row.
+- Letter tiles to recognise companies (square) and people (round) by; a dial for the match score.
 - Lucide icons at 1.75 stroke on a two-step scale (16px / 14px).
-- One motion grammar: 140ms / 200ms, cubic-bezier(0.16, 1, 0.3, 1), sliding indicators, all off under reduced motion.
+- One motion grammar: 140ms / 220ms, cubic-bezier(0.16, 1, 0.3, 1), sliding indicators, all off under reduced motion.
 
 ## Colors
 
@@ -272,42 +273,43 @@ Light theme values carry the `light-` prefix and are applied under `data-theme='
 
 ## Typography
 
-**Body Font:** Geist Variable (with ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif)
-**Label/Mono Font:** Geist Mono Variable (with ui-monospace, 'SF Mono', Menlo, monospace)
+**Font:** Inter Variable with optical sizing (`@fontsource-variable/inter/opsz.css`), then ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif
+**Addresses and keys only:** the system monospace
 
-Both are bundled through @fontsource-variable; MV3's CSP allows no remote fonts. Body text enables stylistic sets `ss01` and `cv11`.
+Bundled locally; MV3's CSP allows no remote fonts. Optical sizing gives small text open shapes and headings the tighter display cut.
 
-**Character:** One tight grotesque for everything said, one mono for everything measured. Negative tracking grows with size; there is no display tier, because the panel never shouts.
+**Character:** One precise, neutral family for everything, clear at 12px. Negative tracking grows with size. Inter replaced Geist in December 2026: easier to read at these sizes, and one file instead of two.
 
 ### Hierarchy
-- **Headline** (600, 17px, 1.28, -0.022em, balanced wrap): the job title on Now, the single top heading of a view.
-- **Title** (600, 13.5px, 1.35, -0.012em, ink): section headings, empty-state titles, list row names.
+- **Headline** (640, 22px, 1.2, -0.026em, balanced wrap): the single top heading of a view. The status on Home is 20px.
+- **Section heading** (620, 15px, 1.3, -0.018em, ink): over each section, with its count beside it in muted.
+- **Title** (600, 14px, 1.4, -0.012em, ink): list row names, fold headings, empty-state titles.
 - **Body** (400, 13px, 1.5): running text and controls.
 - **Body small** (400, 12.5px): checklists, evidence rows, empty-state copy, setup steps.
 - **Label** (500, 12px): field labels, segmented options, small buttons, pill text at 11.5px.
 - **Value** (600, 14px, 1.15, -0.015em): the answer in each verdict cell.
-- **Score** (Geist Mono 600, 28px, 1, -0.04em, tabular): the fit percentage.
-- **Numeric** (Geist Mono, tabular, -0.02em): every count, percentage and number; CountUp renders through it.
-- **Mono small** (Geist Mono 10.5-11.5px): the host chip, kbd keys, fact tags, timeline days, evidence kinds.
+- **Score** (640, 12.5px, tabular): the number inside the match dial. The two counts on Home are 32px.
+- **Numeric** (tabular figures): every count, percentage and number; CountUp renders through it.
+- **Mono small** (system monospace, 11.5px): email addresses, kbd keys, codes.
 - **Wordmark** (600, 15px, -0.025em): "hirivo", lowercase, beside the 22px mark.
 
 ### Named Rules
-**The Mono Figures Rule.** Every number on screen is Geist Mono with tabular figures, so columns of counts and scores align and read as measured.
+**The Tabular Figures Rule.** Every number uses tabular figures, so columns of counts and scores align and a count that changes doesn't move its neighbours.
 
 **The Ink Heading Rule.** A section is headed by a 13.5px semibold ink title. Small muted text over a section reads as an eyebrow and is not a heading.
 
 ## Layout
 
-A single column inside a 14px gutter (`gutter`), max 560px, in a three-row shell: a 44px top bar, a scrolling content region, and the bottom navigation. The top bar and bottom nav are translucent paper (88% and 92%) with a 10px backdrop blur and a hairline edge.
+A single column inside a 16px gutter (`gutter`), max 560px, in a three-row shell: a 50px top bar, a scrolling content region, and the bottom navigation. The top bar and bottom nav are translucent paper (88% and 92%) with a 10px backdrop blur and a hairline edge.
 
-Top-level blocks in a view are sections, not cards: they bleed to the panel edge (negative gutter margin), take 16px vertical padding and are divided by a 1px hairline; the last loses its rule. Sections nested inside a panel (Evidence, People) are flattened the same way with zero side padding. Non-section blocks sit 12px apart. Inside a section, stacks use 10px gaps and rows 8px.
+A view is a stack of sections 18px apart. A section is an ink heading (with its count, and at most one link on the right) over one surface: `surface` fill, hairline border, 14px corners, 14px side padding. Rows inside are split by full-width hairlines and fill on hover. A list inside a panel or a fold has no surface of its own.
 
 Sub-navigation (Evidence, People, Write, Resume, Answers) is a full-bleed underline tab bar that sticks to the top of the scroll region. Lists extend 8px past the content edge so the hover fill has room, with dividers inset 8px.
 
 The layout does not reflow between 360 and 420px; it narrows. The verdict strip keeps four equal cells; text wraps, and the host chip truncates at 58% of the bar.
 
 ### Named Rules
-**The Hairline Section Rule.** A top-level block is a full-bleed section split by a 1px hairline, never a rounded, bordered card floating in the gutter.
+**The One Surface Rule.** A section has one surface with rows inside it. Never a card per row, never a box inside a box.
 
 ## Elevation & Depth
 
@@ -324,7 +326,7 @@ Flat by default. Depth comes from the three surface steps, 1px hairlines and tra
 
 ## Shapes
 
-Rounded but tight. Controls (buttons, inputs, segmented track, list row hover, callouts) take 8px (`md`); pills, chips, the host chip and the segmented indicator take 6px (`sm`); kbd keys and fact tags take 4px (`xs`). The few true containers (the verdict strip, the dropzone, the empty-state icon tile) take 12px (`lg`). Fully round (`full`) is kept for meters, scrollbar thumbs and status dots. Checkboxes are 16px squares at 5px. Disclosure chevrons are drawn as rotated 1.75px border corners, matching the icon stroke.
+Rounded but tight. Controls (buttons, inputs, segmented track, list row hover, callouts) take 8px (`md`); pills, chips, the host chip and the segmented indicator take 6px (`sm`); kbd keys and fact tags take 4px (`xs`). The few true containers (the verdict strip, the dropzone, the empty-state icon tile) take 14px (`lg`). Fully round (`full`) is kept for meters, scrollbar thumbs and status dots. Checkboxes are 16px squares at 5px. Disclosure chevrons are drawn as rotated 1.75px border corners, matching the icon stroke.
 
 Icons are Lucide at 1.75 stroke on two sizes: 16px for controls, rows and navigation; 14px inline with small text (meta lines, pills, chips, small buttons, verdict labels, callouts, checklists, evidence). The stylesheet enforces this whatever size a component passes. The empty state is the one exception: a 40px jade tile.
 
@@ -333,17 +335,29 @@ Icons are Lucide at 1.75 stroke on two sizes: 16px for controls, rows and naviga
 
 ## Components
 
+### Letter tile, dial, tags
+- **Letter tile:** 36px on surface-3 with two letters; 10px corners for a company, round for a person. Letters come from CSS, so they are never read out or copied. In the Tracker the stage mark sits on its corner. No logos: fetching them would tell someone else which companies the user looks at.
+- **Dial:** 38px ring that fills to the match score, jade from 70, amber from 45. The number is always there; the ring only repeats it.
+- **Tags:** facts from the listing (pay, team, competition), 12px on surface-3, at most four.
+
+### Motion that says something
+- Hiding or saving a match closes its row, then a message at the bottom says what happened with **Undo** for 6 seconds. It waits while the pointer or focus is on it.
+- A search shows a 2px line: the share of sites done, then an open-ended sweep while it checks what it found. Rows on their way are drawn as skeletons.
+- Folds open at their own height (Chrome 131 and later; older versions open at once).
+- Only position, size and fill are animated on entry, never opacity from zero, so a paused panel can't hide anything. All of it is off under reduced motion.
+
 ### Buttons
 Quiet, exact controls that press.
 - **Shape:** gently rounded (8px), 32px tall, 12px side padding; small is 28px with 10px padding and 12px text; icon-only buttons are square.
 - **Primary:** jade fill, jade-ink label at 600, primary lift. Hover lightens to Lit Jade.
 - **Secondary (default):** surface-2 fill, strong hairline border, sheen; hover moves to surface-3 with a brighter border.
+- **Strong:** ink fill, paper label. The action of a row (Finish, Follow up), so jade stays for the one main action of the screen.
 - **Ghost:** transparent, ink-2 label; hover adds the hover veil and ink label.
 - **Danger:** coral label; hover adds the coral wash and border.
 - **States:** press scales to 0.98 at 140ms; disabled drops to 45% opacity; focus shows the jade ring.
 
 ### Chips
-- **Style:** 26px, 6px radius, strong hairline border, transparent, ink-2 text at 12px.
+- **Style:** 28px, 8px radius, strong hairline border, transparent, ink-2 text at 12px.
 - **State:** on adds the jade wash and rule, ink text and a 6px jade dot before the label.
 
 ### Pills
@@ -353,7 +367,7 @@ Quiet, exact controls that press.
 The three answers on a job's page (Safe?, Open?, Your fit) as one instrument: a 12px container on surface with a strong hairline and sheen, three equal cells split by 1px hairlines. Each cell stacks a muted 11px label with its 14px icon over a 14px semibold value; state colour falls on the value and icon only. On a fresh result the values rise in with a 3px blur, staggered 60ms; Fit counts up. While loading, values become shimmer bars.
 
 ### Cards / Containers
-- **Corner Style:** 12px only when a block is a true container (verdict strip, dropzone); at view level a card is flattened into a hairline section.
+- **Corner Style:** 14px. Inside a fold a card is flattened: groups are split by space and a hairline.
 - **Background:** surface; `raised` uses surface-2 with sheen.
 - **Border:** 1px hairline.
 - **Internal Padding:** 14px; 16px vertical as a section.
@@ -397,14 +411,14 @@ One grammar: 140ms (`--t-fast`) for colour, border and press; 200ms (`--t`) for 
 - **Do** split top-level blocks with a 1px hairline and run them full-bleed.
 - **Do** keep one jade primary per view state; make the rest secondary or ghost.
 - **Do** put state colour on the value and its icon, and leave labels muted.
-- **Do** set every number in Geist Mono with tabular figures.
+- **Do** set every number in tabular figures.
 - **Do** use Lucide at 1.75 stroke, 16px with controls and rows, 14px with small text.
-- **Do** move things with 140ms / 200ms on cubic-bezier(0.16, 1, 0.3, 1), and slide one indicator rather than swapping highlights.
+- **Do** move things with 140ms / 220ms on cubic-bezier(0.16, 1, 0.3, 1), and slide one indicator rather than swapping highlights.
 - **Do** head sections with 13.5px semibold ink titles.
 - **Do** keep the check-mark logo and the lowercase "hirivo" wordmark exactly as they are.
 
 ### Don't:
-- **Don't** box top-level blocks in rounded, bordered, shadowed cards.
+- **Don't** give each row its own card, put a box inside a box, or put a shadow on a section.
 - **Don't** cast shadows on resting surfaces; shadows are for floating layers and focus.
 - **Don't** use gradient glows or neon accents; the only gradient is the loading shimmer.
 - **Don't** use fully rounded capsule badges; pills and chips are 6px.
