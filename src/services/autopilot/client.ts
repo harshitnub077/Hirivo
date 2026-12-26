@@ -1,7 +1,7 @@
 // Side-panel side of Autopilot: hand jobs over and wake the runner.
 import { enqueue } from './queue';
 
-export async function handToAutopilot(jobs: { url: string; title: string; company: string }[], opts: { force?: boolean } = {}) {
+export async function handToAutopilot(jobs: { url: string; title: string; company: string }[], opts: { force?: boolean; auto?: boolean } = {}) {
   const added = await enqueue(jobs, opts);
   await startAutopilot();
   return added;

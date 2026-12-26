@@ -11,8 +11,8 @@ This file is the single source of truth for anyone building Hirivo: you, Antigra
 ## 1. Rules for every builder (non-negotiable)
 
 1. **No fake data, ever.** Never hardcode scores, "verified" badges, company lists, people, emails, or resume facts. If Hirivo doesn't know something, the UI says so. (v1 shipped a hardcoded "Radar" that gave every company a 95/100 trust score and guessed CEO emails. It has been removed. Don't bring it back.)
-2. **Never automate LinkedIn.** No auto-click, auto-connect, auto-message or auto-apply. No content script that runs on `linkedin.com` by itself. Hirivo reads the open job only when the user presses **Analyze**, through `chrome.scripting.executeScript`. It doesn't add `web_accessible_resources` and doesn't inject UI into LinkedIn.
-3. **The user presses Send and Submit, unless they turned on Autopilot.** By default emails open as prefilled Gmail compose windows and forms are filled but not submitted. Autopilot (opt-in, decided by the owner in October 2026) sends and submits for the jobs the user hands it, and only within these limits: verified addresses only (listed on the company site, the user's own export, the listed inbox; never guesses), no sentence the resume doesn't back, the daily email cap, no consent box ticked, no CAPTCHA touched, never LinkedIn, every action logged in Pipeline.
+2. **Never automate LinkedIn.** No auto-click, auto-connect, auto-message or auto-apply. No content script that runs on `linkedin.com` by itself. Hirivo reads the open page only when the user presses a button that says so, through `chrome.scripting.executeScript`. It doesn't add `web_accessible_resources` and doesn't inject UI into LinkedIn.
+3. **The user presses Send and Submit, unless they turned on Automation.** By default emails open as prefilled Gmail compose windows and forms are filled but not submitted. Automation (called `autopilot` in code; opt-in, decided by the owner in October 2026) sends and submits for the jobs the user hands it or lets it take, and only within these limits: verified addresses only (listed on the company site, the user's own export, the listed inbox; never guesses), no sentence the resume doesn't back, the daily email cap, no consent box ticked, no CAPTCHA touched, never LinkedIn, every action logged in the Tracker, at most 100 companies a day. It writes only to founders and hiring people (decided by the owner in December 2026), or the hiring inbox when none has an address.
 4. **Every claim is backed by a resume fact.** Drafts cite `[FACT-xx]`, and `checkGrounding()` flags any claim without a citation. Citations are stripped before anything leaves the browser.
 5. **Business emails only.** Never look up personal emails or phone numbers. Label guessed addresses as guesses.
 6. **Local-first.** All data lives in IndexedDB (`HirivoDB`). There is no Hirivo server. AI calls go straight from the browser to the provider the user picked, using the user's own key.
@@ -32,7 +32,7 @@ This file is the single source of truth for anyone building Hirivo: you, Antigra
 | Files | `public/brand/`: `hirivo-mark.svg`, `-dark`, `-mono`, `hirivo-icon.svg` (app tile), `hirivo-icon-small.svg` (heavier stroke for 16–32 px), `hirivo-wordmark.svg`, `-dark` (outlined, no font needed) |
 | Icons | `npm run generate-icons` renders `public/icons/*.png` and `store/promo-small-440x280.png` from the SVGs |
 | Type | **Geist** (UI) and **Geist Mono** (fact tags, numbers). Bundled locally via `@fontsource-variable`, never loaded from Google Fonts. |
-| Theme | **Dark-first** (graphite with a faint green undertone), light and "match system" as opt-in themes in You → Appearance |
+| Theme | **Dark-first** (graphite with a faint green undertone), light and "match system" as opt-in themes in Settings → App and privacy |
 | Colour (dark, default) | paper `#0B0E0D`, surface `#121715`, surface-2 `#171D1A`, well (inputs) `#0E1211`, line `#222B27`, ink `#E6ECE8`, ink-2 `#B9C4BE`, muted `#8D9A93`, **jade `#4BC994`** (verified / primary), caution `#E9B44C`, risk `#F07A66`. Lowest text contrast 5.29:1 |
 | Colour (light) | paper `#F5F6F3`, surface `#FFFFFF`, ink `#0F1412`, muted `#5F6B65`, **green `#0A714B`**, caution `#9A5A00`, risk `#B42318`. Lowest text contrast 4.55:1 |
 | Rules | One accent only; no gradients, glass, glow or neon; no eyebrow labels or section numbers; icons from Lucide only (no emoji or ✓ glyphs); selection, caret, scrollbars and focus rings themed; motion = one staggered verdict reveal, from a visible state |
@@ -43,11 +43,21 @@ This file is the single source of truth for anyone building Hirivo: you, Antigra
 
 ---
 
-## 3. What exists today (v3.1.0, built and verified)
+## 3. What exists today (v4.1.0)
+
+Rows from before v4.0 name the old screens: Now is a job's own page, Radar is Matches, Pipeline is the Tracker, You is Settings, and Autopilot is Automation.
 
 | Area | Status | Where |
 |---|---|---|
-| Side panel shell: Now / Radar / Pipeline / You, light and dark | Done | `src/sidepanel/App.tsx`, `views/*` |
+| v4.0 One flow: Home / Matches / Tracker, a page per job, Settings behind the gear, four-step Setup. One row and one next step per job. Research, critique and rules in `docs/REDESIGN_PLAN.md` | Done | `src/sidepanel/App.tsx`, `views/*`, `src/services/tracker.ts` |
+| v4.0 Hiring-only outreach: poster, founder, hiring manager, recruiter, people you know, else the inbox; people and inboxes named in the job description; emails written from the job description and the user's own search | Done; checked with unit tests, not yet with a live AI key | `multiOutreach.ts`, `wanted.ts`, `contacts/posting.ts`, `proofWriter.ts` |
+| v4.0 Student search: starting points (AI/ML, web, data, marketing), LinkedIn remote-only fix, new postings screened for fakes before anything is handed over, up to 100 companies a day | Done | `discover/presets.ts`, `discover/screen.ts`, `autopilot/auto.ts` |
+| v4.0 One shared search in the offscreen document: Start begins it, every screen shows its progress, results are saved as each site answers, a failed site keeps its earlier jobs; LinkedIn asked under up to eight role names, one wait then stop on a rate limit | Done; run live in Chrome | `discover/session.ts`, `sources/linkedin.ts`, `tests/e2e/search.mjs` |
+| v4.0 LinkedIn first: matches and Automation take LinkedIn jobs before other sites, or LinkedIn only; the poster, company page details and the company's hiring posts read from public signed-out pages (15 companies a search, weekly cache); a LinkedIn-only retry after 30 minutes when it limits requests | Done; run live in Chrome | `services/linkedinCompany.ts`, `discover/screen.ts`, `views/LeadDetails.tsx` |
+| v4.0 Connections: the user's LinkedIn export (zip or CSV) filtered to founders, HR, managers and people where there is an opening, a message each, sent by the user, tracked for replies | Done; not yet tried with a real export | `services/network.ts`, `views/ConnectionsView.tsx` |
+| v4.1 Search engine: other names for a role, internships and jobs asked for separately and filtered, scores from the full posting, looser duplicate matching, learning from saves and dismissals, a time limit per site | Done | `discover/roles.ts`, `discover/rank.ts`, `discover/taste.ts`, `views/KindFilter.tsx` |
+| v4.1 Connections: several messages per person, email from the user's Gmail, jobs read from an open LinkedIn page (its file dropped them on 2026-12-20) | Done; not yet tried on the live LinkedIn pages or with a real Gmail send | `services/networkMessages.ts`, `services/networkEmail.ts`, `services/contacts/ownConnections.ts` |
+| v4.0 LinkedIn hiring posts read on click from the page the user has open | Done; checked on sample HTML only, needs a check on a real post search | `contacts/linkedinPosts.ts`, `sidepanel/page.ts` |
 | Analyze on click (JSON-LD JobPosting first, then LinkedIn, Naukri, generic), per-site permission prompt for unknown career sites | Done | `src/content/extractJob.ts`, `src/sidepanel/page.ts` |
 | Ghost-job check against the company's real Greenhouse/Lever/Ashby board, using real posting dates | Done | `src/services/ghostJobShield.ts`, `atsFeeds.ts` |
 | Company legitimacy: RDAP domain age, MX records | Done (existing) | `src/services/legitimacyScorer.ts` |
@@ -275,6 +285,6 @@ Found in real-key testing: Groq retired Llama 3.x (registry handles it); the wri
 ## 6. Honest limits to keep in mind
 
 - LinkedIn changes its page structure often. When Analyze fails there, update the selectors in `extractJob.ts`. JSON-LD covers most other sites.
-- Free AI limits change. Groq and Gemini publish current limits in their consoles. The You tab shows today's usage.
+- Free AI limits change. Groq and Gemini publish current limits in their consoles. Settings → AI keys shows today's usage.
 - Gemini Nano needs a capable desktop GPU, so treat it as a bonus, never a requirement.
 - Company boards not on Greenhouse, Lever or Ashby show "Unconfirmed" on the Real pill rather than a fake verdict.

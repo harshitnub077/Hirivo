@@ -6,7 +6,7 @@ import { checkGrounding, removeUnsupported } from '../../services/proofWriter';
 import { lintOutreachText } from '../../services/phraseLinter';
 import { stripCitations } from '../../services/outreach';
 import { Callout, Field, Pill, Segmented, useCopy } from '../ui';
-import type { ViewId } from '../App';
+import type { GoTo } from '../App';
 
 interface Props {
   job: JobSnapshot;
@@ -14,7 +14,7 @@ interface Props {
   voiceProfile?: VoiceProfile;
   settings: UserSettings;
   hasKey: boolean;
-  goTo: (v: ViewId) => void;
+  goTo: GoTo;
 }
 
 /** Application questions and cover letters, backed by resume facts. */
@@ -35,7 +35,7 @@ export function AnswerPanel({ job, facts, voiceProfile, settings, hasKey, goTo }
       <Callout>
         {!hasKey ? 'Answers need a free AI key.' : 'Add your resume first. Answers only use facts your resume backs up.'}
         <div style={{ marginTop: 8 }}>
-          <button className="btn sm" onClick={() => goTo('you')}>Open You</button>
+          <button className="btn sm" onClick={() => goTo('settings', hasKey ? 'resume' : 'ai')}>Add it</button>
         </div>
       </Callout>
     );

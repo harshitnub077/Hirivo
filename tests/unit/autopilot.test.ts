@@ -12,6 +12,7 @@ vi.mock('../../src/services/contacts/siteLookup', () => ({
       { name: 'Neha Kapoor', role: 'Talent Partner', email: 'neha@acme.dev', page: '/team' },
       { name: 'Vikram Iyer', role: 'Head of Engineering', page: '/team' }, // no listed email: only a guess
       { name: 'Asha Rao', role: 'Co-founder & CEO', email: 'asha@acme.dev', page: '/team' },
+      { name: 'Rohan Das', role: 'Software Engineer', email: 'rohan@acme.dev', page: '/team' }, // listed, but not hiring
     ],
     inboxes: ['careers@acme.dev'],
     githubMembers: [],
@@ -99,10 +100,10 @@ describe('Autopilot, start to finish', () => {
     network();
     await db.discovered.put({ id: 'yc:x', source: 'yc', sourceLabel: 'YC', kind: 'job', title: 'Backend Engineer', company: 'Acme', location: 'Bengaluru', remote: false, url: GH_URL, tags: [], score: 80, matchReasons: [], status: 'saved', firstSeenAt: 1 });
     const { sent, row, host } = await run();
-    // Listed addresses and the listed inbox; never the guessed vikram.iyer@acme.com.
-    expect(sent.sort()).toEqual(['asha@acme.dev', 'careers@acme.dev', 'neha@acme.dev']);
+    // The founder and the recruiter; not the engineer, not the inbox, never the guessed vikram.iyer@acme.com.
+    expect(sent).toEqual(['asha@acme.dev', 'neha@acme.dev']);
     expect(row).toMatchObject({ status: 'done', applied: true, companyDomain: 'acme.com' });
-    expect(row.emailed).toHaveLength(3);
+    expect(row.emailed).toHaveLength(2);
     expect((await db.outreach.toArray()).every((o) => o.autopilot && o.gmailThreadId)).toBe(true);
     expect((await db.discovered.get('yc:x'))?.status).toBe('applied');
     expect(host.apply).toHaveBeenCalledWith('https://job-boards.greenhouse.io/acme/jobs/123', true, true);
@@ -119,10 +120,10 @@ describe('Autopilot, start to finish', () => {
 
   it('stops at the daily email limit', async () => {
     network();
-    await patchSettings({ dailySendCap: 2 });
+    await patchSettings({ dailySendCap: 1 });
     const { sent, row } = await run();
-    expect(sent).toHaveLength(2);
-    expect(row.steps.some((s) => /email limit \(2\) is reached/.test(s.text))).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(row.steps.some((s) => /email limit \(1\) is reached/.test(s.text))).toBe(true);
   });
 
   it('skips a listing Scam Shield marks risky, and says why', async () => {

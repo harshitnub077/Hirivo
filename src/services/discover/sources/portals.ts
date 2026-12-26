@@ -18,15 +18,15 @@ export function naukriUrls(p: MatchProfile): string[] {
 
 export function indeedUrls(p: MatchProfile): string[] {
   const s = p.search;
-  const jt = s.jobType === 'internship' ? 'jt(internship);' : s.jobType === 'fulltime' ? 'jt(fulltime);' : '';
   const remote = s.scope === 'remote' ? 'attr(DSQF7);' : '';
   return p.queries.slice(0, 2).map((q) => {
+    const jt = s.jobType === 'internship' || (s.jobType === 'both' && INTERN_WORDS.test(q)) ? 'jt(internship);' : 'jt(fulltime);';
     const u = new URLSearchParams({ q, fromage: String(s.postedWithinDays), sort: 'date' });
     if (s.scope === 'radius' && p.center) {
       u.set('l', p.center.name);
       u.set('radius', String(Math.min(100, s.radiusKm)));
     } else if (s.scope === 'india') u.set('l', 'India');
-    if (jt || remote) u.set('sc', `0kf:${jt}${remote}`);
+    u.set('sc', `0kf:${jt}${remote}`);
     return `https://in.indeed.com/jobs?${u}`;
   });
 }

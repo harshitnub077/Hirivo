@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, ChevronDown, ChevronRight, ExternalLink, Plus, Radar, RefreshCw, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
+import { Bell, Building2, ChevronDown, ChevronRight, ExternalLink, Plus, RefreshCw, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
 import { UserSettings, WatchlistCompany } from '../../db';
 import { patchSettings } from '../../db/settings';
 import { daysSince } from '../../services/atsFeeds';
@@ -15,40 +15,18 @@ import {
   removeCompany,
 } from '../../services/watchlist';
 import { openUrl } from '../../services/outreach';
-import { Callout, Empty, Field, Pill, Segmented, timeAgo } from '../ui';
-import { DiscoverPanel } from './DiscoverPanel';
+import { Callout, Empty, Pill, Segmented, timeAgo } from '../ui';
 
 type Region = 'India' | 'Remote' | 'Global';
 
 const regionOf = (r: string): Region => (r.startsWith('India') ? 'India' : r === 'Remote' ? 'Remote' : 'Global');
 
-export function RadarView({ watchlist, settings, hasResume }: { watchlist: WatchlistCompany[]; settings: UserSettings; hasResume: boolean }) {
-  const [mode, setMode] = useState<'discover' | 'watchlist'>('discover');
-  const newRoles = watchlist.reduce((n, c) => n + c.newRoleIds.length, 0);
-  return (
-    <div className="view">
-      <Segmented
-        variant="tabs"
-        label="Radar"
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'discover', label: 'Discover' },
-          { value: 'watchlist', label: newRoles ? `Watchlist · ${newRoles} new` : 'Watchlist' },
-        ]}
-      />
-      {mode === 'discover' ? <DiscoverPanel settings={settings} hasResume={hasResume} /> : <WatchlistPanel watchlist={watchlist} settings={settings} />}
-    </div>
-  );
-}
-
-function WatchlistPanel({ watchlist, settings }: { watchlist: WatchlistCompany[]; settings: UserSettings }) {
+export function WatchlistPanel({ watchlist, settings }: { watchlist: WatchlistCompany[]; settings: UserSettings }) {
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [region, setRegion] = useState<Region>('India');
-  const [targets, setTargets] = useState((settings.targetRoles || []).join(', '));
 
   const watched = new Set(watchlist.map((c) => c.id));
   const suggestions = SEED_COMPANIES.filter((s) => regionOf(s.region) === region && !watched.has(companyId(s)));
@@ -70,20 +48,12 @@ function WatchlistPanel({ watchlist, settings }: { watchlist: WatchlistCompany[]
     }
   };
 
-  const saveTargets = () =>
-    patchSettings({
-      targetRoles: targets
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean),
-    });
-
   return (
     <div className="stack">
       <section className="card">
         <div className="card-head">
           <div>
-            <div className="h1">Watchlist</div>
+            <div className="h1">Companies you follow</div>
             <div className="small muted">
               {watchlist.length ? `${watchlist.length} companies · checked ${lastChecked ? timeAgo(lastChecked) : 'never'}` : 'Follow companies; hear about new roles first.'}
             </div>
@@ -95,9 +65,6 @@ function WatchlistPanel({ watchlist, settings }: { watchlist: WatchlistCompany[]
           )}
         </div>
         <div className="stack">
-          <Field label="Roles you want" hint="Comma separated. Alerts and highlights only match these words in the job title.">
-            <input value={targets} onChange={(e) => setTargets(e.target.value)} onBlur={saveTargets} placeholder="frontend, backend, sde, data analyst" />
-          </Field>
           <label className="row small">
             <input type="checkbox" checked={settings.earlyBirdAlerts !== false} onChange={(e) => patchSettings({ earlyBirdAlerts: e.target.checked })} />
             <Bell size={13} /> Notify me when a matching role is posted (checks every 6 hours)
@@ -140,7 +107,7 @@ function WatchlistPanel({ watchlist, settings }: { watchlist: WatchlistCompany[]
       </section>
 
       {watchlist.length === 0 ? (
-        <Empty icon={<Radar size={30} />} title="No companies yet">
+        <Empty icon={<Building2 />} title="No companies yet">
           Add companies you'd love to work at. Hirivo reads their own hiring boards, so every role you see here is real and open.
         </Empty>
       ) : (

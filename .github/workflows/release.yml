@@ -1,0 +1,30 @@
+# Push a tag such as v4.1.0 to get a release with a zip ready for the Chrome Web Store.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: The tag matches the version in the manifest
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./public/manifest.json').version")"
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: cd dist && zip -qr "../hirivo-$GITHUB_REF_NAME.zip" .
+      - run: gh release create "$GITHUB_REF_NAME" "hirivo-$GITHUB_REF_NAME.zip" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

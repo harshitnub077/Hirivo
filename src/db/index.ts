@@ -28,6 +28,10 @@ export interface LinkedInConnection {
   connectedOn: string;
   url?: string; // profile link from the export
   school?: string; // only when the export includes an education column
+  headline?: string; // their own words, from a LinkedIn page the user had open
+  readAt?: number; // when that page was read; unset when the details are from the file
+  lastTalked?: number; // last message either way, when the user's file includes their messages and this person has written
+  emailFrom?: 'file' | 'profile' | 'site' | 'format' | 'typed'; // how the address is known; never a guess
 }
 
 export interface JobSnapshot {
@@ -64,6 +68,7 @@ export interface JobSnapshot {
   tailoredResume?: TailoredResume;
   dealbreakers?: string[];
   matchingStrengths?: string[];
+  poster?: { name: string; role?: string; profileUrl?: string; email?: string }; // who wrote the hiring post
   analyzedAt: number;
 }
 
@@ -163,9 +168,16 @@ export type JobSource =
   | 'hn'
   | 'yc'
   | 'watchlist'
+  | 'startups' // investors' startup boards
+  | 'workable'
+  | 'smartrecruiters'
+  | 'remotejobs'
+  | 'github' // internship lists kept by students
+  | 'thehub'
+  | 'posts' // LinkedIn hiring posts found on the web, each opened and checked
   | 'page';
 
-/** What the user is looking for. Set once in Radar; every search and alert uses it. */
+/** What the user is looking for. Set once in Setup or Matches; every search and alert uses it. */
 export interface SearchProfile {
   jobType: 'internship' | 'fulltime' | 'both';
   workModes: ('onsite' | 'hybrid' | 'remote')[];
@@ -175,6 +187,45 @@ export interface SearchProfile {
   radiusKm: 10 | 25 | 50 | 100;
   postedWithinDays: 1 | 3 | 7 | 30;
   minMonthlyPay?: number; // rupees; stipend or salary per month
+  noAbroad?: boolean; // leave out remote jobs at companies outside India
+  linkedinOnly?: boolean; // leave out every other job site
+}
+
+/** What a job's own page says beyond the list: who posted it, the company page, how to apply. */
+export interface PostingInfo {
+  readAt: number;
+  description: string;
+  poster?: { name: string; role?: string; profileUrl?: string; email?: string };
+  shared?: boolean; // a post by someone passing the opening on, not by whoever is hiring
+  companyUrl?: string; // the company's LinkedIn page
+  applyUrl?: string; // the company's own form, when the job links to one
+  applicants?: string; // in LinkedIn's words, e.g. "134 applicants"
+  seniority?: string;
+  employment?: string;
+  industry?: string;
+}
+
+export interface CompanyPost {
+  url: string;
+  text: string;
+  at?: number;
+  hiring: boolean;
+}
+
+/** A company's public LinkedIn page, read signed-out. Everything here is as LinkedIn shows it. */
+export interface CompanyPage {
+  id: string; // the page's address
+  name: string;
+  website?: string;
+  industry?: string;
+  size?: string;
+  headquarters?: string;
+  founded?: string;
+  type?: string;
+  about?: string;
+  people: { name: string; role?: string; profileUrl: string }[]; // the few LinkedIn shows publicly
+  posts: CompanyPost[];
+  readAt: number;
 }
 
 export interface DiscoveredJob {
@@ -198,11 +249,21 @@ export interface DiscoveredJob {
   teamSize?: number; // when the source knows it (YC)
   smallTeamReason?: string; // e.g. "YC W24 · 18 people"
   score: number; // 0-100 match with the user's roles and skills
+  baseScore?: number; // the score before the full description was read
   matchReasons: string[];
   status: 'new' | 'saved' | 'applying' | 'applied' | 'dismissed';
   firstSeenAt: number;
   appliedAt?: number;
   nudgedAt?: number; // when we suggested messaging someone after applying
+  screenedAt?: number; // when the listing was read and checked for scam signs
+  scamLevel?: 'clear' | 'caution' | 'risk';
+  scamNote?: string; // the worst finding, with the words that triggered it
+  region?: 'india' | 'abroad';
+  openTo?: 'india' | 'anywhere' | 'unclear' | 'limited'; // who can take it, from what the listing says; 'limited' = other countries only
+  companySize?: string; // as the site gives it, e.g. "11 to 50 people"
+  applicants?: number; // so far, when the site says
+  record?: string; // Internshala: the company's hiring record there, once checked
+  posting?: PostingInfo; // LinkedIn jobs and hiring posts
 }
 
 export interface AtsBoardProbe {
@@ -234,6 +295,25 @@ export interface SourceFetch {
   id: string; // source name
   fetchedAt: number;
   count: number;
+  error?: string;
+  limited?: boolean; // the site asked Hirivo to slow down before it had finished
+  jobs?: import('../services/discover/types').RawJob[]; // the answer, for sites asked only a few times a day
+  search?: string; // what was asked for, to tell whether older results still answer it
+}
+
+/** The search now running, or the last one. One row, so every screen shows the same thing. */
+export interface SearchRun {
+  id: 'current';
+  startedAt: number;
+  updatedAt: number; // refreshed every few seconds; a run that stops updating has died
+  finishedAt?: number;
+  phase: 'searching' | 'checking' | 'companies' | 'posts' | 'done';
+  sitesDone: number;
+  sitesTotal: number;
+  found: number;
+  added: number;
+  flagged: number;
+  started: number; // matches handed to Automation
   error?: string;
 }
 
@@ -319,7 +399,7 @@ export interface AutopilotJob {
   needs?: string; // what the user has to do, when status is needs-you
   tabId?: number; // the application tab left open for the user
   force?: boolean; // run even if the checks say skip
-  auto?: boolean; // handed over by "Apply automatically to new matches", not by the user
+  auto?: boolean; // taken from a search by "Take new matches by itself", not handed over by the user
   createdAt: number;
   updatedAt: number;
 }
@@ -347,6 +427,7 @@ export interface UserSettings {
   locationPreference?: 'india' | 'remote' | 'anywhere';
   smallTeamsOnly?: boolean;
   autoFillForms?: boolean;
+  setupDone?: boolean; // finished or skipped the first-run setup
   theme?: 'dark' | 'light' | 'system'; // dark is the default
   // Gmail power mode with the user's own OAuth client. Never exported.
   gmail?: {
@@ -389,6 +470,7 @@ export interface UserSettings {
   expectedStipend?: string; // ₹ per month
   availableMonths?: number; // internship availability
   search?: SearchProfile;
+  matchKind?: 'internship' | 'fulltime'; // which matches to show; unset = both
   autopilot?: {
     enabled: boolean;
     sendEmails: boolean; // to verified addresses only, through the user's Gmail
@@ -397,7 +479,8 @@ export interface UserSettings {
     linkedinNotes?: boolean; // prepare LinkedIn notes for the user to send (default on)
     autoApply?: boolean; // hand new matches from each search to Autopilot
     minScore?: number; // the lowest match score handed over automatically (default 60)
-    dailyLimit?: number; // most jobs handed over automatically per day; unset = no limit
+    jobKind?: 'internship' | 'fulltime'; // take only these; unset = whatever the search finds
+    dailyLimit?: number; // most jobs handed over automatically per day, 1-100 (default 100)
   };
 }
 
@@ -436,6 +519,8 @@ export class HirivoDatabase extends Dexie {
   settings!: EntityTable<UserSettings, 'id'>;
   autopilot!: EntityTable<AutopilotJob, 'id'>;
   linkedinTasks!: EntityTable<LinkedInTask, 'id'>;
+  searchRun!: EntityTable<SearchRun, 'id'>;
+  companyPages!: EntityTable<CompanyPage, 'id'>;
 
   constructor() {
     super('HirivoDB');
@@ -478,6 +563,10 @@ export class HirivoDatabase extends Dexie {
     this.version(8).stores({
       linkedinTasks: 'id, status, jobId, profileUrl, createdAt',
     });
+    // v9: progress of the running search.
+    this.version(9).stores({ searchRun: 'id' });
+    // v10: public LinkedIn company pages for the companies in the user's matches.
+    this.version(10).stores({ companyPages: 'id, readAt' });
   }
 }
 

@@ -108,7 +108,7 @@ export async function analyzeJobFit(
   options: { yearsExperience?: number; skills?: string[] } = {}
 ): Promise<FitAnalysisResult> {
   if (facts.length === 0) {
-    throw new Error('Add your resume in You → Resume so the fit check compares the job against your real achievements.');
+    throw new Error('Add your resume in Settings → Resume so the fit check compares the job against your real achievements.');
   }
   const jd = jobDescription.slice(0, 7000);
 

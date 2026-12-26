@@ -1,61 +1,83 @@
 import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Compass, Radar, Send, UserRound } from 'lucide-react';
+import { House, ListChecks, Search, Settings, Users } from 'lucide-react';
 import { db, JobSnapshot } from '../db';
 import { getSettings } from '../db/settings';
-import { dueFollowupStage } from '../services/outreach';
+import { buildTracker } from '../services/tracker';
 import { Mark } from './ui';
-import { NowView } from './views/NowView';
-import { RadarView } from './views/RadarView';
-import { PipelineView } from './views/PipelineView';
-import { YouView } from './views/YouView';
+import { ErrorBoundary } from './ErrorBoundary';
+import { ConnectionsView } from './views/ConnectionsView';
+import { HomeView } from './views/HomeView';
+import { JobView } from './views/JobView';
+import { MatchesView } from './views/MatchesView';
+import { SettingsPage, SettingsView } from './views/SettingsView';
+import { SetupView } from './views/SetupView';
+import { TrackerView } from './views/TrackerView';
 import { ActivePage, analyzeActivePage, getActivePage, jobIdFor } from './page';
 import './styles/globals.css';
 
-export type ViewId = 'now' | 'radar' | 'pipeline' | 'you';
+export type ViewId = 'home' | 'matches' | 'connections' | 'tracker' | 'job' | 'settings' | 'setup';
+export type GoTo = (view: ViewId, page?: SettingsPage) => void;
 
-const TABS: { id: ViewId; label: string; icon: typeof Compass }[] = [
-  { id: 'now', label: 'Now', icon: Compass },
-  { id: 'radar', label: 'Radar', icon: Radar },
-  { id: 'pipeline', label: 'Pipeline', icon: Send },
-  { id: 'you', label: 'You', icon: UserRound },
+const TABS: { id: ViewId; label: string; icon: typeof House }[] = [
+  { id: 'home', label: 'Home', icon: House },
+  { id: 'matches', label: 'Matches', icon: Search },
+  { id: 'connections', label: 'Connections', icon: Users },
+  { id: 'tracker', label: 'Tracker', icon: ListChecks },
 ];
+const VIEWS: ViewId[] = ['home', 'matches', 'connections', 'tracker', 'job', 'settings', 'setup'];
 
-/** Dev preview only: ?demo&view=radar opens a tab directly, for store screenshots. */
+/** Dev preview only: ?demo&view=matches opens a screen directly, for store screenshots. */
 const startView = (): ViewId => {
   const v = import.meta.env.DEV ? new URLSearchParams(location.search).get('view') : null;
-  return TABS.some((t) => t.id === v) ? (v as ViewId) : 'now';
+  return VIEWS.includes(v as ViewId) ? (v as ViewId) : 'home';
 };
 
 export const App: React.FC = () => {
   const [view, setView] = useState<ViewId>(startView);
-  const [job, setJob] = useState<JobSnapshot | null>(null);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
+  const [job, setJob] = useState<JobSnapshot | null>(null); // the job open in the Job view
+  const [pageJob, setPageJob] = useState<JobSnapshot | null>(null); // what is saved for the open page
   const [page, setPage] = useState<ActivePage | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
   const settings = useLiveQuery(() => getSettings(), []);
-  const facts = useLiveQuery(() => db.facts.toArray(), []) ?? [];
+  const factRows = useLiveQuery(() => db.facts.toArray(), []);
+  const facts = factRows ?? [];
   const resume = useLiveQuery(() => db.resumes.get('primary'), []);
   const voiceProfile = useLiveQuery(() => db.voiceProfiles.get('default'), []);
-  const outreach = useLiveQuery(() => db.outreach.orderBy('createdAt').reverse().toArray(), []) ?? [];
   const watchlist = useLiveQuery(() => db.watchlist.toArray(), []) ?? [];
+  const work = useLiveQuery(async () => ({
+    autopilot: await db.autopilot.toArray(),
+    outreach: await db.outreach.toArray(),
+    notes: await db.linkedinTasks.where('status').equals('todo').toArray(),
+    discovered: await db.discovered.where('status').anyOf('applying', 'applied').toArray(),
+  }), []) ?? { autopilot: [], outreach: [], notes: [], discovered: [] };
 
-  const followupsDue = outreach.filter((r) => dueFollowupStage(r) > 0).length;
+  const rows = buildTracker(work);
+  const waiting = rows.filter((r) => r.stage === 'needs-you').length;
+  const newRoles = watchlist.reduce((n, c) => n + c.newRoleIds.length, 0);
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings?.theme || 'dark';
   }, [settings?.theme]);
-  const newRoles = watchlist.reduce((n, c) => n + c.newRoleIds.length, 0);
 
-  // Track which page is open so "Now" can show the saved analysis for it, without reading the page.
+  const goTo: GoTo = (next, p) => {
+    setSettingsPage(next === 'settings' ? p ?? null : null);
+    setView(next);
+    document.querySelector('.content')?.scrollTo({ top: 0 });
+  };
+
+  // Know which page is open, so Home can offer to check it. The page itself is read only on a click.
   useEffect(() => {
     const sync = async () => {
       const p = await getActivePage();
       setPage(p);
       setScanError(null);
       const saved = p ? await db.jobs.get(jobIdFor(p.url)) : undefined;
-      setJob(saved ?? null);
+      setPageJob(saved ?? null);
+      if (import.meta.env.DEV && saved) setJob((j) => j ?? saved); // ?demo&view=job
     };
     sync();
     if (typeof chrome === 'undefined' || !chrome.tabs) return;
@@ -69,12 +91,18 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const analyze = async () => {
+  const openJob = (j: JobSnapshot) => {
+    setJob(j);
+    goTo('job');
+  };
+
+  const checkPage = async () => {
     setScanning(true);
     setScanError(null);
     try {
-      setJob(await analyzeActivePage());
-      setView('now');
+      const read = await analyzeActivePage();
+      setPageJob(read);
+      openJob(read);
     } catch (err: any) {
       setScanError(err.message);
     } finally {
@@ -86,58 +114,78 @@ export const App: React.FC = () => {
   // without pulling the old job back onto the screen.
   const updateJob = async (next: JobSnapshot) => {
     setJob((current) => (current && current.id !== next.id ? current : next));
+    setPageJob((current) => (current?.id === next.id ? next : current));
     await db.jobs.put(next);
   };
 
   // The toolbar badge counts due follow-ups and new roles; keep it in step with the panel.
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.runtime?.id) chrome.runtime.sendMessage({ action: 'REFRESH_BADGE' }).catch(() => undefined);
-  }, [followupsDue, newRoles]);
+  }, [waiting, newRoles]);
 
-  if (!settings) return null;
+  if (!settings || factRows === undefined) return null;
+
+  const hasKey = Boolean(settings.groqApiKey || settings.geminiApiKey || settings.openrouterApiKey);
+  const hasResume = facts.length > 0 || !!resume;
+  const hasRoles = Boolean(settings.chosenRoles?.length || settings.targetRoles?.length);
+  // New users start in Set up; anyone who already has the essentials never sees it.
+  const shown: ViewId = view === 'home' && !settings.setupDone && !(hasKey && hasResume && hasRoles) ? 'setup' : view === 'job' && !job ? 'home' : view;
+
+  const pageBar = { page, pageJob, scanning, error: scanError, onCheck: checkPage, onOpen: () => pageJob && openJob(pageJob) };
+  const at = TABS.findIndex((t) => t.id === shown);
 
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand">
+        <button type="button" className="brand" onClick={() => goTo('home')} aria-label="Hirivo, go to Home">
           <Mark size={22} />
           <span>hirivo</span>
-        </div>
+        </button>
         <div className="spacer" />
-        {page && <span className="host truncate">{page.host}</span>}
+        {shown !== 'setup' && (
+          <button type="button" className="btn icon ghost" aria-label="Settings" title="Settings" aria-pressed={shown === 'settings'} onClick={() => goTo(shown === 'settings' ? 'home' : 'settings')}>
+            <Settings />
+          </button>
+        )}
       </header>
 
       <main className="content">
-        {view === 'now' && (
-          <NowView
+        <ErrorBoundary key={shown} onHome={shown === 'home' ? undefined : () => goTo('home')}>
+        {shown === 'setup' && <SetupView settings={settings} hasKey={hasKey} hasResume={hasResume} goTo={goTo} />}
+        {shown === 'home' && <HomeView settings={settings} work={work} rows={rows} ready={hasKey && hasResume && hasRoles} pageBar={pageBar} goTo={goTo} />}
+        {shown === 'matches' && <MatchesView settings={settings} watchlist={watchlist} hasResume={hasResume} pageBar={pageBar} goTo={goTo} />}
+        {shown === 'connections' && <ConnectionsView settings={settings} facts={facts} goTo={goTo} />}
+        {shown === 'tracker' && <TrackerView rows={rows} settings={settings} goTo={goTo} />}
+        {shown === 'job' && job && (
+          <JobView
+            key={job.id}
             job={job}
-            page={page}
+            onReread={page && jobIdFor(page.url) === job.id ? checkPage : undefined}
             scanning={scanning}
-            scanError={scanError}
-            onAnalyze={analyze}
             onUpdateJob={updateJob}
             settings={settings}
             resume={resume ?? null}
             facts={facts}
             voiceProfile={voiceProfile}
-            goTo={setView}
+            goTo={goTo}
           />
         )}
-        {view === 'radar' && <RadarView watchlist={watchlist} settings={settings} hasResume={facts.length > 0 || !!resume} />}
-        {view === 'pipeline' && <PipelineView outreach={outreach} settings={settings} />}
-        {view === 'you' && <YouView settings={settings} resume={resume ?? null} facts={facts} voiceProfile={voiceProfile} />}
+        {shown === 'settings' && <SettingsView page={settingsPage} onPage={setSettingsPage} settings={settings} resume={resume ?? null} facts={facts} voiceProfile={voiceProfile} goTo={goTo} />}
+        </ErrorBoundary>
       </main>
 
-      <nav className="tabbar" aria-label="Sections" style={{ '--i': TABS.findIndex((t) => t.id === view) } as React.CSSProperties}>
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
-            <Icon size={18} />
-            {label}
-            {id === 'pipeline' && followupsDue > 0 && <span className="dot caution" aria-label={`${followupsDue} follow-ups due`} />}
-            {id === 'radar' && newRoles > 0 && <span className="dot fresh" aria-label={`${newRoles} new roles`} />}
-          </button>
-        ))}
-      </nav>
+      {shown !== 'setup' && (
+        <nav className={at < 0 ? 'tabbar none' : 'tabbar'} aria-label="Main" style={{ '--i': Math.max(0, at), '--n': TABS.length } as React.CSSProperties}>
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" aria-current={shown === id ? 'page' : undefined} onClick={() => goTo(id)}>
+              <Icon size={18} />
+              {label}
+              {id === 'tracker' && waiting > 0 && <span className="count" aria-label={`${waiting} need you`}>{waiting}</span>}
+              {id === 'matches' && newRoles > 0 && <span className="dot fresh" aria-label={`${newRoles} new roles at companies you follow`} />}
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   );
 };

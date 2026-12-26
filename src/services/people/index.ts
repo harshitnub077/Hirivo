@@ -1,10 +1,12 @@
 // Everything Hirivo knows about the people at a company, in one place: the company's own site,
 // its YC page, its GitHub org, the user's LinkedIn export and any LinkedIn page the user read.
 // Also learns the company's email format and prepares LinkedIn notes for the user to send.
-import { db, type LinkedInConnection, type LinkedInTask, type ResumeFact } from '../../db';
+import { db, type JobSnapshot, type LinkedInConnection, type LinkedInTask, type ResumeFact } from '../../db';
 import { buildLadder, companyMatches, type LadderContact } from '../contactLadder';
 import { getCachedLookup, lookupCompanySite, type SiteLookup } from '../contacts/siteLookup';
-import { audienceOf, type Audience } from '../multiOutreach';
+import { audienceOf, isHiringPerson, ORDER } from '../multiOutreach';
+import { postingContacts, type PostingContacts } from '../contacts/posting';
+import { FREE_EMAIL_DOMAINS } from '../scamShield';
 import { learnPattern, type EmailEvidence, type LearnedPattern } from './emailPattern';
 import { githubEmailEvidence } from './github';
 import { linkedInNote } from './linkedinNote';
@@ -27,6 +29,8 @@ export interface ResearchInput {
   canRead: boolean; // the user allowed reading the company's site
   force?: boolean;
   lookup?: SiteLookup; // already loaded (with pages the user read)
+  jobText?: string; // the posting, which sometimes names who to write to
+  poster?: JobSnapshot['poster']; // who wrote the hiring post, when the job came from one
 }
 
 /** Real (name, address) pairs at the domain, the evidence for its email format. */
@@ -36,6 +40,14 @@ export function emailEvidence(domain: string, lookup: SiteLookup | undefined, co
     ...(lookup?.people || []).filter((p) => at(p.email)).map((p) => ({ name: p.name, email: p.email!, source: 'site' as const })),
     ...connections.filter((c) => at(c.email) && companyMatches(c.company, company)).map((c) => ({ name: c.fullName, email: c.email!, source: 'export' as const })),
   ];
+}
+
+/** The post's author joins the people the text names; an address in the post is theirs or their inbox. */
+export function withPoster(contacts: PostingContacts, poster?: JobSnapshot['poster']): PostingContacts {
+  if (!poster) return contacts;
+  // Business addresses only: a personal Gmail in a post is never written to for the user.
+  const email = poster.email && !FREE_EMAIL_DOMAINS.includes(poster.email.split('@')[1]) ? poster.email : undefined;
+  return { ...contacts, people: [{ ...poster, email }, ...contacts.people.filter((p) => p.email !== email)] };
 }
 
 export async function researchPeople(input: ResearchInput): Promise<PeopleResearch> {
@@ -53,16 +65,15 @@ export async function researchPeople(input: ResearchInput): Promise<PeopleResear
       pattern = learnPattern([...evidence, ...fromGithub], domain, { hasMx: input.hasMx });
     }
   }
-  const ladder = buildLadder({ jobTitle: input.jobTitle, company: input.company, domain, college: input.college, connections: input.connections, lookup, domainHasMx: input.hasMx, founders, pattern });
+  const ladder = buildLadder({ jobTitle: input.jobTitle, company: input.company, domain, college: input.college, connections: input.connections, lookup, domainHasMx: input.hasMx, founders, pattern, posting: withPoster(postingContacts(input.jobText, domain), input.poster) });
   return { lookup, founders, pattern, ladder };
 }
 
-const ORDER: Audience[] = ['connection', 'hiring-manager', 'recruiter', 'founder', 'leader', 'team'];
 const onLinkedIn = (c: LadderContact) => !!c.profileUrl && /linkedin\.com\/(?:in|pub)\//.test(c.profileUrl);
 
-/** Up to `max` people with a LinkedIn profile: one of each kind first, then the most relevant. */
-export function pickLinkedInPeople(ladder: LadderContact[], max = 5): LadderContact[] {
-  const all = ladder.filter(onLinkedIn);
+/** Up to `max` founders and hiring people with a LinkedIn profile: one of each kind first. */
+export function pickLinkedInPeople(ladder: LadderContact[], jobTitle: string, max = 5): LadderContact[] {
+  const all = ladder.filter((c) => onLinkedIn(c) && isHiringPerson(c, jobTitle));
   const picked: LadderContact[] = [];
   for (const a of ORDER) {
     const first = all.find((c) => audienceOf(c) === a && !picked.includes(c));
@@ -74,7 +85,7 @@ export function pickLinkedInPeople(ladder: LadderContact[], max = 5): LadderCont
 
 const SIXTY_DAYS = 60 * 86_400_000;
 
-/** Adds LinkedIn notes to Pipeline for these people, skipping anyone noted in the last 60 days. */
+/** Adds LinkedIn notes to the Tracker for these people, skipping anyone noted in the last 60 days. */
 export async function addLinkedInTasks(
   people: LadderContact[],
   job: { id: string; company: string; title: string; description?: string },
@@ -108,6 +119,6 @@ export async function addLinkedInTasks(
 /** Notes sent this calendar month: LinkedIn's free plan allows only a handful of personal notes. */
 export async function notesSentThisMonth(now = new Date()): Promise<number> {
   const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  return (await db.linkedinTasks.where('status').equals('sent').toArray()).filter((t) => (t.doneAt || 0) >= start).length;
+  return (await db.linkedinTasks.where('status').equals('sent').toArray()).filter((t) => (t.doneAt || 0) >= start && !t.jobId.startsWith('network:')).length;
 }
 export const FREE_NOTES_PER_MONTH = 5;

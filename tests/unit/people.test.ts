@@ -132,18 +132,18 @@ describe('the ladder with founders and confirmed formats', () => {
   });
   it('emails a founder, the hiring manager and HR first', () => {
     const verified = ladder.filter((c) => c.emailStatus === 'listed' || c.emailStatus === 'pattern-confirmed');
-    expect(pickRecipients(verified).map((r) => r.audience)).toEqual(['hiring-manager', 'recruiter', 'founder']);
+    expect(pickRecipients(verified, 'Backend Engineer').map((r) => r.audience)).toEqual(['founder', 'hiring-manager', 'recruiter']);
   });
-  it('picks LinkedIn people one of each kind, at most five', () => {
+  it('prepares LinkedIn notes for founders and hiring people only, at most five', () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ id: `x${i}`, tier: 3 as const, name: `Person ${i}`, role: 'Software Engineer', why: '', contactType: 'COLD_HIRING_MGR' as const, relevance: i, profileUrl: `https://www.linkedin.com/in/p${i}` }));
-    const picked = pickLinkedInPeople([...ladder, ...many]);
-    expect(picked).toHaveLength(5);
-    expect(picked[0].name).toBe('Kabir Shah');
-    expect(pickLinkedInPeople(ladder.filter((c) => c.name !== 'Kabir Shah'))).toEqual([]); // nobody else has a profile link
+    const job = 'Backend Engineer';
+    expect(pickLinkedInPeople([...ladder, ...many], job).map((p) => p.name)).toEqual(['Kabir Shah']);
+    expect(pickLinkedInPeople([...ladder, ...many.map((m) => ({ ...m, role: 'Technical Recruiter' }))], job)).toHaveLength(5);
+    expect(pickLinkedInPeople(ladder.filter((c) => c.name !== 'Kabir Shah'), job)).toEqual([]); // nobody else has a profile link
   });
 });
 
-describe('LinkedIn tasks in Pipeline', () => {
+describe('LinkedIn tasks in the Tracker', () => {
   beforeEach(() => db.linkedinTasks.clear());
   const person = { id: 'yc:Kabir', tier: 3 as const, name: 'Kabir Shah', role: 'Co-founder & CEO', why: '', contactType: 'COLD_HIRING_MGR' as const, relevance: 70, profileUrl: 'https://www.linkedin.com/in/kabirshah' };
   it('saves one note per person and never the same person twice in 60 days', async () => {

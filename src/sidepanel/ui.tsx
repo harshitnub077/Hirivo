@@ -41,15 +41,6 @@ export function Pill({
   );
 }
 
-export function Meter({ value, tone = 'ok', label }: { value: number; tone?: Tone; label: string }) {
-  const pct = Math.max(0, Math.min(100, value));
-  return (
-    <div className={clsx('meter', tone !== 'ok' && tone)} role="meter" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <i style={{ transform: `scaleX(${pct / 100})` }} />
-    </div>
-  );
-}
-
 export function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <label className="field">

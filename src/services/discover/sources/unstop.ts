@@ -1,11 +1,11 @@
 // Unstop (formerly Dare2Compete): internships and fresher jobs from its public search API.
 import type { MatchProfile, RawJob, SearchHost } from '../types';
-import { monthlyPay } from './common';
+import { INTERN_WORDS, monthlyPay } from './common';
 
 export function unstopUrls(p: MatchProfile): string[] {
   const kinds = p.search.jobType === 'internship' ? ['internships'] : p.search.jobType === 'fulltime' ? ['jobs'] : ['internships', 'jobs'];
   return kinds.flatMap((k) =>
-    p.queries.slice(0, 2).map((q) => `https://unstop.com/api/public/opportunity/search-result?opportunity=${k}&page=1&per_page=30&oppstatus=open&searchTerm=${encodeURIComponent(q)}`)
+    p.queries.filter((q) => p.search.jobType !== 'both' || INTERN_WORDS.test(q) === (k === 'internships')).slice(0, 2).map((q) => `https://unstop.com/api/public/opportunity/search-result?opportunity=${k}&page=1&per_page=30&oppstatus=open&searchTerm=${encodeURIComponent(q)}`)
   );
 }
 

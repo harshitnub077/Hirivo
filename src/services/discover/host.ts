@@ -8,7 +8,8 @@ export function browserSearchHost(): SearchHost | undefined {
   return {
     async fetchText(url, init) {
       try {
-        const r = await fetch(url, init);
+        // One site that never answers must not hold up the search.
+        const r = await fetch(url, { signal: AbortSignal.timeout(25_000), ...init });
         return { ok: r.ok, status: r.status, url: r.url || url, text: r.ok ? await r.text() : '' };
       } catch {
         return { ok: false, status: 0, url, text: '' };

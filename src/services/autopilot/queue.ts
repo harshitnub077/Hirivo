@@ -26,7 +26,7 @@ export async function enqueue(jobs: { url: string; title: string; company: strin
       title: j.title,
       company: j.company,
       status: 'queued',
-      steps: [{ at: now, text: 'Handed to Autopilot.', tone: 'neutral' }],
+      steps: [{ at: now, text: 'Handed to Hirivo.', tone: 'neutral' }],
       emailed: existing?.emailed || [],
       force,
       auto: auto || undefined,

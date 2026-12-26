@@ -2,6 +2,10 @@ import { db, JobSnapshot } from '../db';
 import { extractJobFromPage, ExtractedJobData } from '../content/extractJob';
 import { extractJobListFromPage, ListedJob } from '../content/extractJobList';
 import { savePageJobs } from '../services/discover';
+import { parseLinkedInPosts } from '../services/contacts/linkedinPosts';
+import { postLinks, savePosts } from '../services/hiringPosts';
+import { cleanTargets, titleHasTarget } from '../services/targets';
+import { getSettings } from '../db/settings';
 import { grabRenderedPage } from '../content/grabPage';
 import { companyDomainOf } from '../services/companyDomain';
 
@@ -43,7 +47,7 @@ async function runExtractor(tabId: number): Promise<ExtractedJobData> {
  */
 export async function analyzeActivePage(): Promise<JobSnapshot> {
   const page = await getActivePage();
-  if (!page) throw new Error('Open a job posting in this window, then press Analyze.');
+  if (!page) throw new Error('Open a job posting in this window, then press Check it.');
 
   let data: ExtractedJobData;
   try {
@@ -51,12 +55,12 @@ export async function analyzeActivePage(): Promise<JobSnapshot> {
   } catch (err: any) {
     const origin = `${new URL(page.url).origin}/*`;
     const granted = await chrome.permissions.request({ origins: [origin] }).catch(() => false);
-    if (!granted) throw new Error(`Hirivo needs your OK to read ${page.host}. Press Analyze again and choose Allow.`);
+    if (!granted) throw new Error(`Hirivo needs your OK to read ${page.host}. Press Check it again and choose Allow.`);
     data = await runExtractor(page.tabId);
   }
 
   if (!data.title || data.description.length < 120) {
-    throw new Error('This page does not look like a single job posting. Open the job itself, then press Analyze.');
+    throw new Error('This page does not look like a single job posting. Open the job itself, then press Check it.');
   }
 
   const id = jobIdFor(data.sourceUrl);
@@ -108,6 +112,37 @@ export async function saveJobsFromActivePage(): Promise<{ host: string; count: n
     }))
   );
   return { host, count };
+}
+
+/**
+ * Saves the hiring posts on the LinkedIn page the user has open, with who wrote each one. Called
+ * only from a user click; reads what is already loaded and touches nothing on the page.
+ */
+export async function saveHiringPostsFromActivePage(): Promise<{ count: number; offTopic: number; noCompany: number }> {
+  const page = await grabActivePageHtml();
+  if (!/(^|\.)linkedin\.com$/.test(new URL(page.url).hostname)) {
+    // A web search for posts: open each result signed out and keep the real openings.
+    const links = postLinks(page.html);
+    if (!links.length) throw new Error('No links to LinkedIn posts on this page.');
+    const r = await savePosts(links, { status: 'saved', max: 30 });
+    if (r.blocked && !r.saved) throw new Error('LinkedIn is asking Hirivo to slow down. Try again in half an hour.');
+    if (!r.read) throw new Error('You already have every post on this page. Try the next page of results.');
+    return { count: r.saved, offTopic: r.read - r.saved, noCompany: 0 };
+  }
+  const { posts, noCompany } = parseLinkedInPosts(new DOMParser().parseFromString(page.html, 'text/html'));
+  const targets = cleanTargets((await getSettings()).targetRoles);
+  const wanted = posts.filter((p) => !targets.length || targets.some((t) => titleHasTarget(`${p.title}\n${p.text}`, t)));
+  if (!posts.length) throw new Error(noCompany ? `Found ${noCompany} hiring posts, but none says which company it is for.` : 'No hiring posts found on this page. Search LinkedIn for posts, scroll to load more, then press this again.');
+  for (const p of wanted) {
+    const id = jobIdFor(p.url);
+    const previous = await db.jobs.get(id);
+    await db.jobs.put({ ...previous, id, url: p.url, title: p.title, company: p.company, location: p.remote ? 'Remote' : '', description: p.text, poster: p.poster, analyzedAt: previous?.analyzedAt ?? 0 });
+  }
+  if (wanted.length)
+    await savePageJobs(
+      wanted.map((p) => ({ source: 'page' as const, sourceId: p.url, sourceLabel: `LinkedIn post by ${p.poster.name}`, title: p.title, company: p.company, location: p.remote ? 'Remote' : '', remote: p.remote, url: p.url, tags: [], posting: { readAt: Date.now(), description: p.text, poster: p.poster } }))
+    );
+  return { count: wanted.length, offTopic: posts.length - wanted.length, noCompany };
 }
 
 /** Returns the rendered HTML of the current tab, for team pages built with JavaScript. User click only. */

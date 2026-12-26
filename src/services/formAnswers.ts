@@ -54,7 +54,7 @@ export function finishAnswer(q: AskQuestion, raw: unknown, facts: { id: string; 
 export async function answerFormQuestions(req: AskRequest): Promise<AskResponse> {
   const [settings, facts, voice] = await Promise.all([getSettings(), db.facts.toArray(), db.voiceProfiles.get('default')]);
   if (!settings.groqApiKey && !settings.geminiApiKey && !settings.openrouterApiKey) {
-    return { answers: {}, error: 'Add a free AI key in Hirivo → You → AI keys to write these answers.' };
+    return { answers: {}, error: 'Add a free AI key in Hirivo → Settings → AI keys to write these answers.' };
   }
   if (facts.length === 0) return { answers: {}, error: 'Upload your resume in Hirivo first. Answers only use facts from it.' };
 

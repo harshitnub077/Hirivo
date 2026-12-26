@@ -1,58 +1,50 @@
-import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronDown, CircleAlert, CircleCheck, RefreshCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, RefreshCw } from 'lucide-react';
 import { db, type SearchProfile, type UserSettings } from '../../db';
 import { patchSettings } from '../../db/settings';
-import { searchDefaults, searchQueries, SOURCES } from '../../services/discover';
+import { searchDefaults, SOURCES } from '../../services/discover';
+import { PRESETS, presetPatch } from '../../services/discover/presets';
 import { CITIES } from '../../services/discover/geo';
 import { openUrl } from '../../services/outreach';
 import { Field, Segmented, timeAgo } from '../ui';
 
-/** One place to say what you want; every search, alert and Autopilot run uses it. */
-export function SearchCard({ settings, running, onSearch, children }: { settings: UserSettings; running: boolean; onSearch: () => void; children?: React.ReactNode }) {
+/** What the user wants. Set once; every search, alert and message uses it. */
+export function SearchForm({ settings }: { settings: UserSettings }) {
   const s = searchDefaults(settings);
   const [city, setCity] = useState(s.city);
-  // Once there are roles to search for, the search folds to one line so Radar leads with the
-  // jobs; a new user with no roles sees the whole form.
-  const [editing, setEditing] = useState(() => searchQueries(settings, s).length === 0);
+  const roles = (settings.chosenRoles || []).join(', ');
+  const [typed, setTyped] = useState(roles);
+  useEffect(() => setTyped(roles), [roles]);
   const set = (patch: Partial<SearchProfile>) => patchSettings({ search: { ...s, ...patch } });
-  const queries = searchQueries(settings, s);
   const toggleMode = (m: SearchProfile['workModes'][number]) => {
     const next = s.workModes.includes(m) ? s.workModes.filter((x) => x !== m) : [...s.workModes, m];
     if (next.length) set({ workModes: next });
   };
   const where = s.scope === 'radius' ? String(s.radiusKm) : s.scope;
-  const summary = [
-    s.jobType === 'internship' ? 'Internships' : s.jobType === 'fulltime' ? 'Jobs' : 'Internships and jobs',
-    s.scope === 'remote' ? 'remote' : s.scope === 'india' || !s.city ? 'anywhere in India' : `${s.city}, ${s.radiusKm} km`,
-    s.postedWithinDays === 1 ? 'last 24 h' : `last ${s.postedWithinDays} days`,
-  ].join(' · ');
-
+  // Typed roles are both what to search for and what a title must contain.
+  const saveRoles = () => {
+    if (typed.trim() === roles) return;
+    const list = typed.split(',').map((t) => t.trim()).filter(Boolean);
+    patchSettings({ chosenRoles: list, targetRoles: list.map((t) => t.toLowerCase().replace(/\s+(?:intern|internship)$/, '')) });
+  };
   return (
-    <section className="card stack">
-      <div className="row between" style={{ alignItems: 'flex-start' }}>
-        <div style={{ minWidth: 0 }}>
-          <div className="h2">{queries.join(' · ') || 'Search'}</div>
-          <div className="small muted">{summary}</div>
-        </div>
-        <div className="row" style={{ gap: 4, flexShrink: 0 }}>
-          <button
-            className="btn sm icon ghost"
-            onClick={() => setEditing(!editing)}
-            aria-expanded={editing}
-            aria-label={editing ? 'Hide the search settings' : 'Edit the search'}
-            title={editing ? 'Hide the search settings' : 'Edit the search'}
-          >
-            <ChevronDown style={{ transform: editing ? 'rotate(180deg)' : undefined, transition: 'transform var(--t) var(--ease)' }} />
-          </button>
-          <button className="btn sm primary" onClick={onSearch} disabled={running}>
-            <RefreshCw className={running ? 'spin' : ''} /> {running ? 'Searching…' : 'Search now'}
-          </button>
-        </div>
+    <div className="stack">
+      <div className="row wrap" style={{ gap: 6 }}>
+        <span className="small muted" style={{ flexBasis: '100%' }}>Remote internships from the last 7 days in</span>
+        {PRESETS.map((p) => {
+          const on = p.chosenRoles.join() === (settings.chosenRoles || []).join() && s.jobType === 'internship' && s.workModes.join() === 'remote' && s.scope === 'india' && s.postedWithinDays === 7;
+          return (
+            <button key={p.label} type="button" className={`chip${on ? ' on' : ''}`} aria-pressed={on} title={`Sets your roles to ${p.chosenRoles.join(', ')}`} onClick={() => patchSettings(presetPatch(p, s))}>
+              {p.label}
+            </button>
+          );
+        })}
       </div>
-      {editing && (
-        <div className="stack fade-in">
+
+      <Field label="Roles" hint="Separate with commas. Messages name the one that matches the job.">
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={saveRoles} onKeyDown={(e) => e.key === 'Enter' && saveRoles()} placeholder="AI Intern, Machine Learning Intern" />
+      </Field>
 
       <Segmented<SearchProfile['jobType']>
         label="Looking for"
@@ -134,8 +126,48 @@ export function SearchCard({ settings, running, onSearch, children }: { settings
           onBlur={(e) => set({ minMonthlyPay: Number(e.target.value) || undefined })}
         />
       </Field>
-      {children}
-      <SourceHealth />
+      <label className="row small">
+        <input type="checkbox" checked={!s.noAbroad} onChange={(e) => set({ noAbroad: e.target.checked ? undefined : true })} />
+        Include remote jobs at companies abroad
+      </label>
+      <label className="row small">
+        <input type="checkbox" checked={Boolean(s.linkedinOnly)} onChange={(e) => set({ linkedinOnly: e.target.checked || undefined })} />
+        LinkedIn only. Leave out Internshala and every other site.
+      </label>
+      <label className="row small">
+        <input type="checkbox" checked={Boolean(settings.smallTeamsOnly)} onChange={(e) => patchSettings({ smallTeamsOnly: e.target.checked })} />
+        Only small teams (under 100 people)
+      </label>
+    </div>
+  );
+}
+
+/** The search in one line, with the form behind Edit. */
+export function SearchCard({ settings, running, onSearch }: { settings: UserSettings; running: boolean; onSearch: () => void }) {
+  const s = searchDefaults(settings);
+  const [editing, setEditing] = useState(false);
+  const roles = settings.chosenRoles?.length ? settings.chosenRoles : settings.targetRoles || [];
+  const summary = [
+    s.jobType === 'internship' ? 'Internships' : s.jobType === 'fulltime' ? 'Jobs' : 'Internships and jobs',
+    s.scope === 'remote' ? 'remote, anywhere' : s.workModes.join() === 'remote' ? (s.noAbroad ? 'remote, India' : 'remote, India and abroad') : s.scope === 'india' || !s.city ? 'anywhere in India' : `within ${s.radiusKm} km of ${s.city}`,
+    s.postedWithinDays === 1 ? 'last 24 hours' : `last ${s.postedWithinDays} days`,
+    s.linkedinOnly ? 'LinkedIn only' : '',
+  ].filter(Boolean).join(' · ');
+  return (
+    <section className="searchbar">
+      <div className="view-head">
+        <button type="button" className="search-line" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+          <span className="title truncate">{roles[0] || 'Set your search'}{roles.length > 1 && <span className="muted"> +{roles.length - 1}</span>}</span>
+          <span className="small muted">{summary} <span className="edit">{editing ? 'Done' : 'Edit'}</span></span>
+        </button>
+        <button className="btn" onClick={onSearch} disabled={running}>
+          <RefreshCw className={running ? 'spin' : ''} /> {running ? 'Searching' : 'Search'}
+        </button>
+      </div>
+      {editing && (
+        <div className="stack fade-in search-edit">
+          <SearchForm settings={settings} />
+          <SourceHealth />
         </div>
       )}
     </section>

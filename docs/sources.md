@@ -12,6 +12,12 @@ in `tests/fixtures/sources/` and a test in `tests/unit/sources.test.ts`.
 | Indeed India | same as Naukri, `in.indeed.com/jobs` | `q`, `l`, `radius` (km), `fromage`, `sc=0kf:jt(internship);` | `pubDate` in the page's `mosaic-provider-jobcards` JSON | as Naukri; Cloudflare check → "Blocked" |
 | Internshala | `fetch` of the listing HTML | path `/internships/<category>-internship-in-<city>/` (31 categories; nearby cities for the radius; `work-from-home`), `/jobs/…` for jobs | `.color-labels` ("1 day ago", "Just now") | one page per category and city |
 | Unstop | `fetch` of the public search API | `opportunity=internships|jobs`, `searchTerm` | `approved_date` / `updated_at` | one call per query |
+| Investors' startup boards (22) | `fetch` of each board's public `/jobs` page, `__NEXT_DATA__` JSON (their data API asks robots to stay out, so it isn't used) | `filter=` base64 JSON: `seniority`, `work_mode`, `searchable_locations` | `createdAt` | 4 at a time, every 6 hours at most |
+| Workable, SmartRecruiters | public search JSON across every company on them | role, India / remote | `created`, `releasedDate` | one page at a time, every 3 hours at most |
+| RemoteJobs.org | public API; states the countries each job takes | role | `posted_at` | every 3 hours at most |
+| Student internship lists | two GitHub lists of internships outside the US | none; filtered here | age in days | every 6 hours at most |
+| The Hub | public list page, remote internships at Nordic startups | `search`, `isRemote` | not given | every 6 hours at most |
+| LinkedIn hiring posts | links from Groq's web search (the user's key, twice a day) or a Google results page the user has open; then each post's public page, `credentials: 'omit'` | role, India / worldwide | `datePublished` | up to 20 posts a search, stops at a block |
 | YC, HN, remote boards, Watchlist | public JSON APIs (unchanged) | role keywords | from the API | as before |
 
 **Radius.** LinkedIn and Indeed take a radius directly. Naukri and Internshala are searched for
@@ -22,7 +28,20 @@ names a known city is filtered by straight-line distance.
 ("Worldwide", "Remote") counts as the same job as any city's copy. The company's own board wins,
 then the copy with the clearest way to apply (`SOURCE_RANK`).
 
-**When a site blocks.** The source shows "needs attention" under Radar → Search → Sources with the
+**India or abroad.** `discover/region.ts` reads the listing's own place. A remote job naming other
+countries is "limited" and stays behind a link in Matches; one naming none is "unclear" and says so.
+Automation never applies to limited ones.
+
+**Internshala companies.** Each company's record on Internshala (since when, listings, hired) is read
+once per company before its listings are shown (`discover/internshalaCheck.ts`). Thousands of hires from
+a few hundred listings, or many listings and no hires, hides them.
+
+**Tried on 2026-12-26 and left out.** Sites that refuse automated reading: The Muse, Dice, Seek, Prosple,
+GradConnection, Climatebase, Hiring Cafe, Wellfound's lists, Consider boards (Peak XV, Lightspeed). Read
+fine but list almost no internships: Landing.jobs, Working Nomads, We Work Remotely, 4 Day Week. On-site
+only, needing a local work permit: MyCareersFuture (Singapore), JobTech (Sweden), NAV (Norway), Job Bank (Canada).
+
+**When a site blocks.** The source shows "needs attention" in Matches, under the search with the
 reason, and the other sites keep working. Opening the site once in Chrome and passing its check
 usually clears it.
 
@@ -46,7 +65,7 @@ records. Shared inboxes and nicknames are ignored. Confirmed addresses are label
 proof ("seen in priya.sharma@acme.in"); everything else stays a labelled guess and is never
 emailed automatically.
 
-**Not used.** Search-engine LinkedIn discovery (`site:linkedin.com/in`): checked live in October
+**Not used.** Search-engine discovery of LinkedIn *people* (`site:linkedin.com/in`; posts do work on Google): checked live in October
 2026, Google ignores the operator and wraps result links, and Bing and DuckDuckGo answer with a
 check. Wellfound's people pages sit behind a Cloudflare check. LinkedIn company pages need a
 sign-in.

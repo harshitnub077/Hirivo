@@ -5,6 +5,7 @@ import { db, JobSnapshot, ResumeFact, UserSettings, VoiceProfile } from '../../d
 import type { LadderContact } from '../../services/contactLadder';
 import {
   AUDIENCE_LABEL,
+  hiringContacts,
   manualRecipient,
   MAX_RECIPIENTS,
   pickRecipients,
@@ -16,9 +17,10 @@ import {
 } from '../../services/multiOutreach';
 import { checkGrounding, removeUnsupported } from '../../services/proofWriter';
 import { dailyCapStatus, gmailComposeUrl, openUrl, recordOutreach, stripCitations } from '../../services/outreach';
+import { wantedFor } from '../../services/wanted';
 import { createDraft, draftsFolderUrl, gmailConnected } from '../../services/gmail';
 import { Callout, Field, Pill } from '../ui';
-import type { ViewId } from '../App';
+import type { GoTo } from '../App';
 
 interface Props {
   job: JobSnapshot;
@@ -27,10 +29,10 @@ interface Props {
   voiceProfile?: VoiceProfile;
   settings: UserSettings;
   hasKey: boolean;
-  goTo: (v: ViewId) => void;
+  goTo: GoTo;
 }
 
-const STATUS_LABEL = { listed: 'listed on their site', 'from-export': 'from your export', 'pattern-confirmed': 'company format, confirmed', guessed: 'guessed, may bounce', typed: 'you added' } as const;
+const STATUS_LABEL = { 'in-posting': 'given in the job posting', listed: 'listed on their site', 'from-export': 'from your export', 'pattern-confirmed': 'company format, confirmed', guessed: 'guessed, may bounce', typed: 'you added' } as const;
 
 /** Write to up to five people at the company: one email each, for their role, sent by the user. */
 export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKey, goTo }: Props) {
@@ -49,14 +51,15 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
   const gmail = useLiveQuery(() => gmailConnected(), [settings.gmail?.email, settings.gmail?.needsReconnect]);
 
   const candidates = useMemo(() => {
-    const fromLadder = ladder.map(toRecipient).filter((r): r is Recipient => r !== null);
+    const fromLadder = hiringContacts(ladder, job.title).map(toRecipient).filter((r): r is Recipient => r !== null);
     const seen = new Set<string>();
     return [...extra, ...fromLadder].filter((r) => (seen.has(r.email.toLowerCase()) ? false : (seen.add(r.email.toLowerCase()), true)));
-  }, [ladder, extra]);
+  }, [ladder, extra, job.title]);
 
-  // Start with the best mix of people (once per job and whenever new people turn up).
+  // Start with the best mix of people (once per job and whenever new people turn up). A guessed
+  // address is listed but never ticked for the user.
   useEffect(() => {
-    const best = pickRecipients(ladder).filter((r) => !alreadyEmailed.has(r.email.toLowerCase()));
+    const best = pickRecipients(ladder, job.title).filter((r) => r.emailStatus !== 'guessed' && !alreadyEmailed.has(r.email.toLowerCase()));
     setSelected((cur) => (cur.size ? cur : new Set(best.map((r) => r.id))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ladder.length]);
@@ -98,7 +101,8 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
   };
 
   const update = (i: number, patch: Partial<PersonDraft>) => setDrafts((d) => d && d.map((x, k) => (k === i ? { ...x, ...patch } : x)));
-  const grounding = (d: PersonDraft) => checkGrounding(d.body, facts, { company: job.company, hasHook: false, jobText: job.description });
+  const sources = { company: job.company, hasHook: false, jobText: job.description, wanted: wantedFor(settings, job) };
+  const grounding = (d: PersonDraft) => checkGrounding(d.body, facts, sources);
 
   const record = (d: PersonDraft, ids?: { draftId: string; threadId: string }) =>
     recordOutreach({
@@ -123,7 +127,7 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
     setError(null);
     try {
       const { used, cap } = await dailyCapStatus();
-      if (used + unsent.length > cap) throw new Error(`That's ${unsent.length} emails, and you have ${Math.max(0, cap - used)} left today (limit ${cap}). Untick some people or raise the limit in You → Profile.`);
+      if (used + unsent.length > cap) throw new Error(`That's ${unsent.length} emails, and you have ${Math.max(0, cap - used)} left today (limit ${cap}). Untick some people or raise the limit in Settings → Automation.`);
       const file = attach ? await resumeAttachment() : undefined;
       for (const [i, d] of unsent.entries()) {
         setProgress(`Saving draft ${i + 1} of ${unsent.length} in Gmail…`);
@@ -157,16 +161,16 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
   return (
     <section className="card stack">
       <div className="row between">
-        <div className="h2">Write to up to {MAX_RECIPIENTS} people</div>
+        <div className="h2">Founders and hiring people</div>
         <Pill tone={chosen.length ? 'ok' : 'neutral'}>{chosen.length} chosen</Pill>
       </div>
 
       {!drafts && (
         <>
           <p className="small muted">
-            One email each, written for their role from your resume: the hiring manager, a recruiter, a founder, the hiring inbox. You read every one and press Send in Gmail.
+            Each gets their own short email about this job. You read it, then press Send in Gmail.
           </p>
-          {candidates.length === 0 && <p className="small muted">Press Look up above to find people, or add someone you know below.</p>}
+          {candidates.length === 0 && <p className="small muted">No founder, HR or hiring manager with an address yet. Look them up below, or add one.</p>}
           <div className="list">
             {candidates.map((r) => {
               const done = alreadyEmailed.has(r.email.toLowerCase());
@@ -189,7 +193,7 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
           </div>
 
           <details>
-            <summary className="small">Add someone (a recruiter or HR person you know)</summary>
+            <summary className="small">Add someone yourself</summary>
             <div className="stack" style={{ marginTop: 8 }}>
               <div className="grid-2">
                 <Field label="Name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Neha Kapoor" /></Field>
@@ -209,8 +213,8 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
           {chosen.some((r) => r.emailStatus === 'guessed') && (
             <p className="small muted">Guessed addresses follow the company's usual pattern but can bounce. Gmail will tell you if one does.</p>
           )}
-          <button className="btn primary block" onClick={write} disabled={!chosen.length || !!progress}>
-            {progress ? <RefreshCw size={14} className="spin" /> : <Sparkles size={14} />} {progress || `Write ${chosen.length} email${chosen.length === 1 ? '' : 's'}`}
+          <button className="btn block" onClick={write} disabled={!chosen.length || !!progress}>
+            {progress ? <RefreshCw size={14} className="spin" /> : <Sparkles size={14} />} {progress || chosen.length ? `Write ${chosen.length} email${chosen.length === 1 ? '' : 's'}` : 'Choose who to write to'}
           </button>
         </>
       )}
@@ -251,7 +255,7 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
                 {g.unverifiedClaimsCount > 0 && !done && (
                   <Callout tone="risk">
                     {g.groundedSentences.filter((s) => !s.isGrounded).map((s) => `“${s.sentence}”`).join(' ')} isn't backed by your resume.{' '}
-                    <button className="btn sm" onClick={() => update(i, { body: removeUnsupported(d.body, facts, { company: job.company, hasHook: false, jobText: job.description }) })}>
+                    <button className="btn sm" onClick={() => update(i, { body: removeUnsupported(d.body, facts, sources) })}>
                       Remove it
                     </button>
                   </Callout>
@@ -281,11 +285,11 @@ export function ReachOutCard({ job, ladder, facts, voiceProfile, settings, hasKe
                 </button>
                 <p className="small muted">
                   Opens one email at a time; send it, then come back for the next. Gmail's compose link can't attach files, so attach your resume there, or{' '}
-                  <button className="linklike" onClick={() => goTo('you')}>connect Gmail</button> to have it attached for you.
+                  <button className="linklike" onClick={() => goTo('settings', 'gmail')}>connect Gmail</button> to have it attached for you.
                 </p>
               </>
             ))}
-          {unsent.length === 0 && <Callout tone="ok">All sent. Follow-ups for each person are in Pipeline.</Callout>}
+          {unsent.length === 0 && <Callout tone="ok">All sent. Follow-ups for each person are in Tracker.</Callout>}
           <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setDrafts(null)} disabled={!!progress}>
             Change people
           </button>

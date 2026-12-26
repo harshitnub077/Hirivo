@@ -17,32 +17,10 @@ const BASE = `http://localhost:${PORT}`;
 
 // Captions match CHROMEWEBSTORE.md. Each `ready` is checked inside the panel; `prepare` runs once it holds.
 const SHOTS = [
-  {
-    file: 'screenshot-1-now.png',
-    view: 'now',
-    caption: 'Every job gets four answers: is it real, do you fit, who to ask, is it safe.',
-    ready: `d.body.innerText.includes('Is it still open?')`,
-  },
-  {
-    file: 'screenshot-2-radar.png',
-    view: 'radar',
-    caption: 'One search across LinkedIn, Naukri, Indeed, Internshala and more, by city, radius and date.',
-    ready: `d.body.innerText.includes('Search now') && !d.body.innerText.includes('Searching')`,
-    prepare: `[...d.querySelectorAll('.h2')].find((e) => e.textContent.trim() === 'Search')?.closest('.card')?.scrollIntoView({ block: 'start' })`,
-  },
-  {
-    file: 'screenshot-3-pipeline.png',
-    view: 'pipeline',
-    caption: 'Follow-ups on day 4 and day 9, stopped when someone replies.',
-    ready: `d.body.innerText.includes('Follow up today')`,
-  },
-  {
-    file: 'screenshot-4-you.png',
-    view: 'you',
-    caption: 'Your resume becomes facts, and Hirivo only claims what they say.',
-    ready: `d.body.innerText.includes('FACT-01') || d.querySelectorAll('details').length > 5`,
-    prepare: `[...d.querySelectorAll('details')].find((x) => x.querySelector('summary').textContent.startsWith('Resume')).open = true`,
-  },
+  { file: 'screenshot-1-home.png', view: 'home', caption: 'Press Start. See what it found, what it is doing and what needs you.', ready: `d.body.innerText.includes('Needs you')` },
+  { file: 'screenshot-2-matches.png', view: 'matches', caption: 'One search across LinkedIn, Naukri, Internshala and more, with fakes flagged.', ready: `d.body.innerText.includes('Orbit Health')` },
+  { file: 'screenshot-3-job.png', view: 'job', caption: 'Is it safe, is it still open, do you fit, and who should you write to?', ready: `d.body.innerText.includes('People to write to')` },
+  { file: 'screenshot-4-tracker.png', view: 'tracker', caption: 'One row per job: what was sent, what needs you, who replied.', ready: `d.body.innerText.includes('Paperkite')` },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -132,7 +110,6 @@ async function main() {
     for (const shot of SHOTS) {
       const q = new URLSearchParams({ view: shot.view, caption: shot.caption });
       await cdp.send('Page.navigate', { url: `${BASE}/store/frame.html?${q}` });
-      // Discover asks live job boards, so Radar can take a while; capture what is there after 45 s.
       if (!(await waitFor(cdp, shot.ready, 45_000))) console.warn(`${shot.file}: not fully loaded, capturing anyway`);
       if (shot.prepare) await inPanel(cdp, `(${shot.prepare}, true)`);
       await sleep(1500); // let the verdict reveal and fonts settle

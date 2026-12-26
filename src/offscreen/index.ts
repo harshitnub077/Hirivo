@@ -1,11 +1,10 @@
 // Offscreen document: Autopilot's research and writing need DOMParser, which the background worker
 // lacks. Tabs, Gmail and notifications are asked of the background worker by message.
 import { runQueue, type ApplyReport, type AutopilotHost } from '../services/autopilot/run';
+import type { JobSource } from '../db';
 import type { ExtractedJobData } from '../content/extractJob';
-import { runDiscover } from '../services/discover';
 import { browserSearchHost } from '../services/discover/host';
-import { autoEnqueueNewMatches } from '../services/autopilot/auto';
-import { getSettings } from '../db/settings';
+import { runSearch } from '../services/discover/session';
 
 function ask<T>(message: Record<string, unknown>): Promise<T> {
   return new Promise((resolve, reject) =>
@@ -26,29 +25,21 @@ const host: AutopilotHost = {
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
 
-let searching = false;
-async function search(reason: 'alert' | 'daily') {
-  if (searching) return;
-  searching = true;
+type Reason = 'alert' | 'daily' | 'user';
+async function search(reason: Reason, only?: JobSource) {
   try {
-    const started = Date.now();
-    const r = await runDiscover({ host: browserSearchHost() });
-    const newTopMatches = r.newTopMatches.slice(0, 5).map((j) => ({ title: j.title, company: j.company }));
-    // "Apply automatically to new matches": hand this search's best new jobs to Autopilot.
-    const handed = await autoEnqueueNewMatches(await getSettings(), { since: started }).catch(() => []);
-    const handedOver = handed.map((j) => ({ title: j.title, company: j.company }));
-    await chrome.runtime.sendMessage({ action: 'SEARCH_DONE', reason, newTopMatches, handedOver }).catch(() => undefined);
-    if (handed.length) runQueue(host);
+    const r = await runSearch(browserSearchHost(), only);
+    if (!r) return; // one is already running
+    await chrome.runtime.sendMessage({ action: 'SEARCH_DONE', reason, ...r }).catch(() => undefined);
+    if (r.handedOver.length) runQueue(host);
   } catch {
     if (reason === 'daily') await chrome.runtime.sendMessage({ action: 'SEARCH_DONE', reason, newTopMatches: [] }).catch(() => undefined);
-  } finally {
-    searching = false;
   }
 }
 
 chrome.runtime.onMessage.addListener((m) => {
   if (m?.target === 'offscreen' && m.action === 'AP_RUN') runQueue(host);
-  if (m?.target === 'offscreen' && m.action === 'SEARCH_RUN') search(m.reason === 'daily' ? 'daily' : 'alert');
+  if (m?.target === 'offscreen' && m.action === 'SEARCH_RUN') search(m.reason, m.only);
   return false;
 });
 runQueue(host);

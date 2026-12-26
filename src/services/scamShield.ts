@@ -48,7 +48,7 @@ function clauseAround(text: string, re: RegExp): string | undefined {
   return clause.length <= 90 ? clause : m[0];
 }
 
-const FEE = /\b(?:registration|training|security|joining|processing|kit|onboarding|verification|application|interview|refundable|documentation)\s+(?:fees?|charges?|deposit|amount)\b|\b(?:pay|deposit|transfer)\s+(?:a\s+)?(?:(?:one[- ]time|small|nominal|refundable)\s+)?(?:fee|amount|deposit|rs\.?\s?\d|₹\s?\d|inr\s?\d)|\bfees?\s+of\s+(?:rs\.?|₹|inr)\s?\d/i;
+const FEE = /\b(?:registration|training|security|joining|processing|kit|onboarding|enrol?lment|certificate|internship|verification|application|interview|refundable|documentation)\s+(?:fees?|charges?|deposit|amount)\b|\b(?:pay|deposit|transfer)\s+(?:a\s+)?(?:(?:one[- ]time|small|nominal|refundable)\s+)?(?:fee|amount|deposit|rs\.?\s?\d|₹\s?\d|inr\s?\d)|\bfees?\s+of\s+(?:rs\.?|₹|inr)\s?\d/i;
 const CHAT_APP = /\b(?:whats\s?app|telegram|signal app)\b/i;
 const CHAT_ONLY = /\b(?:contact|message|ping|text|reach|apply|send (?:your )?(?:cv|resume))\b[^.\n]{0,40}\b(?:whats\s?app|telegram)\b|\b(?:whats\s?app|telegram)\b[^.\n]{0,25}\b(?:only|number|no\.?|id|@)/i;
 const CHAT_INTERVIEW = /\binterview\b[^.\n]{0,40}\b(?:on|via|over|through)\s+(?:whats\s?app|telegram|google chat|hangouts|signal)\b/i;

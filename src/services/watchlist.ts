@@ -1,4 +1,4 @@
-// Watchlist Radar: companies the user follows, read straight from their public ATS feeds.
+// Watchlist (Matches → Companies): companies the user follows, read straight from their public ATS feeds.
 // Nothing here is scored or "verified" by hand; every role shown exists on the company's board.
 import { db, WatchedRole, WatchlistCompany } from '../db';
 import { AtsRef, fetchRoles, parseAtsUrl } from './atsFeeds';
