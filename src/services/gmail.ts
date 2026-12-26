@@ -14,7 +14,7 @@ const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export type GmailState = NonNullable<UserSettings['gmail']>;
 
 export class GmailNeedsReconnect extends Error {
-  constructor(message = 'Gmail needs to be reconnected (You → Gmail).') {
+  constructor(message = 'Gmail needs to be reconnected (Settings → Gmail).') {
     super(message);
   }
 }
@@ -452,7 +452,7 @@ export async function createDraft(m: { to: string; subject: string; body: string
   return { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId };
 }
 
-/** Sends a saved draft (gmail.compose covers sending). Used only by Autopilot, which the user turned on. */
+/** Sends a saved draft (gmail.compose covers sending). Used by Automation, which the user turned on, and by the Send button on a connection. */
 export async function sendDraft(draftId: string, deps?: AuthDeps) {
   return api<{ id: string; threadId: string; labelIds?: string[] }>('/drafts/send', { method: 'POST', body: JSON.stringify({ id: draftId }) }, deps);
 }

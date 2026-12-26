@@ -60,10 +60,11 @@ export async function fetchRemoteOk(): Promise<RawJob[]> {
 }
 
 // The feed returns 20 jobs per call, so search for the user's top roles instead of reading the latest 20.
-export async function fetchHimalayas(targets: string[] = []): Promise<RawJob[]> {
-  const queries = targets.slice(0, 3);
+export async function fetchHimalayas(targets: string[] = [], abroad = true): Promise<RawJob[]> {
+  // Each name is asked twice: jobs that take people in India, and (unless left out) anywhere.
+  const queries = targets.slice(0, 4).flatMap((t) => [`${encodeURIComponent(t)}&country=IN&sort=recent`, ...(abroad ? [`${encodeURIComponent(t)}&worldwide=true&sort=recent`] : [])]);
   const pages = queries.length
-    ? await Promise.all(queries.map((q) => getJson(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(q)}`)))
+    ? await Promise.all(queries.map((q) => getJson(`https://himalayas.app/jobs/api/search?q=${q}`)))
     : [await getJson('https://himalayas.app/jobs/api?limit=20')];
   return pages.flatMap((d) => d.jobs || []).map((j: any) => ({
     source: 'himalayas',
@@ -71,7 +72,7 @@ export async function fetchHimalayas(targets: string[] = []): Promise<RawJob[]> 
     sourceLabel: 'Himalayas',
     title: j.title,
     company: j.companyName,
-    location: (j.locationRestrictions || []).join(', ') || 'Anywhere',
+    location: (j.locationRestrictions || []).includes('India') ? 'India' : (j.locationRestrictions || []).slice(0, 4).join(', ') || 'Anywhere',
     remote: true,
     url: j.applicationLink,
     postedAt: ts(j.pubDate),

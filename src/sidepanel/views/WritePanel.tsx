@@ -5,13 +5,14 @@ import { findHooks, Hook, hookForWriter } from '../../services/hookFinder';
 import { getCachedLookup } from '../../services/contacts/siteLookup';
 import { hasSiteAccess } from '../../services/siteAccess';
 import { db, JobSnapshot, ResumeFact, UserSettings, VoiceProfile } from '../../db';
+import { wantedFor } from '../../services/wanted';
 import { checkGrounding, generateProofLinkedDraft, removeUnsupported } from '../../services/proofWriter';
 import { autoPurgeRoboticPhrases, lintOutreachText } from '../../services/phraseLinter';
 import { dailyCapStatus, gmailComposeUrl, openUrl, recordOutreach, stripCitations } from '../../services/outreach';
 import { createDraft, draftOpenUrl, gmailConnected, GmailNeedsReconnect } from '../../services/gmail';
 import { Callout, Field, loadSession, Pill, saveSession, timeAgo, useCopy } from '../ui';
-import type { Recipient } from './NowView';
-import type { ViewId } from '../App';
+import type { Recipient } from './JobView';
+import type { GoTo } from '../App';
 
 interface Props {
   job: JobSnapshot;
@@ -21,7 +22,7 @@ interface Props {
   hasKey: boolean;
   recipient: Recipient;
   onRecipientChange: (r: Recipient) => void;
-  goTo: (v: ViewId) => void;
+  goTo: GoTo;
 }
 
 function HookFinder({ job, onUse }: { job: JobSnapshot; onUse: (hook: string) => void }) {
@@ -99,7 +100,9 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
   const [copied, copy] = useCopy();
 
   const lint = useMemo(() => lintOutreachText(body), [body]);
-  const grounding = useMemo(() => checkGrounding(body, facts, { company: job.company, hasHook: Boolean(hook.trim()), hookText: hook, jobText: job.description }), [body, facts, job.description, job.company, hook]);
+  const wanted = wantedFor(settings, job);
+  const sources = useMemo(() => ({ company: job.company, hasHook: Boolean(hook.trim()), hookText: hook, jobText: job.description, wanted }), [job.company, job.description, hook, wanted]);
+  const grounding = useMemo(() => checkGrounding(body, facts, sources), [body, facts, sources]);
   const wordCount = stripCitations(body).split(/\s+/).filter(Boolean).length;
   const set = (patch: Partial<Recipient>) => onRecipientChange({ ...recipient, ...patch });
 
@@ -110,7 +113,7 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
           ? 'Writing needs a free AI key (Groq takes about a minute to set up).'
           : 'Add your resume first. Hirivo only writes claims your resume can back up.'}
         <div style={{ marginTop: 8 }}>
-          <button className="btn sm" onClick={() => goTo('you')}>Open You</button>
+          <button className="btn sm" onClick={() => goTo('settings', hasKey ? 'resume' : 'ai')}>Add it</button>
         </div>
       </Callout>
     );
@@ -132,6 +135,7 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
         requirements: [...(job.fitEvidence || [])].sort((a, b) => Number(b.met) - Number(a.met)).map((r) => r.text),
         senderName: settings.userFullName,
         jobText: job.description,
+        wanted,
       });
       setSubject(draft.emailSubject);
       setBody(draft.emailBody);
@@ -182,7 +186,7 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
         } catch (err: any) {
           setError(
             err instanceof GmailNeedsReconnect
-              ? 'Gmail needs reconnecting (You → Gmail), so this opened as a normal compose window instead.'
+              ? 'Gmail needs reconnecting (Settings → Gmail), so this opened as a normal compose window instead.'
               : `Couldn't save a Gmail draft (${err.message}), so this opened as a normal compose window instead.`
           );
         }
@@ -246,7 +250,7 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
           <div className="row between">
             <div className="h2">Email</div>
             <div className="row" style={{ gap: 6 }}>
-              <Pill tone={wordCount <= 130 ? 'ok' : 'caution'}>{wordCount} words</Pill>
+              <Pill tone={wordCount <= 100 ? 'ok' : 'caution'}>{wordCount} words</Pill>
               <Pill tone={lint.issues.length === 0 ? 'ok' : 'caution'}>{lint.issues.length === 0 ? 'Sounds human' : `${lint.issues.length} cliché${lint.issues.length > 1 ? 's' : ''}`}</Pill>
             </div>
           </div>
@@ -290,7 +294,7 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
                   ))}
               </ul>
               <div className="row wrap" style={{ marginTop: 8, gap: 10 }}>
-                <button className="btn sm" onClick={() => setBody(removeUnsupported(body, facts, { company: job.company, hasHook: Boolean(hook.trim()), hookText: hook, jobText: job.description }))}>
+                <button className="btn sm" onClick={() => setBody(removeUnsupported(body, facts, sources))}>
                   Remove them
                 </button>
                 <label className="row small">
@@ -314,7 +318,7 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
 
           {emailedBefore && (
             <Callout>
-              You emailed {emailedBefore.recipientName} about this job {timeAgo(emailedBefore.createdAt)}. Follow-ups for that message are in Pipeline.
+              You emailed {emailedBefore.recipientName} about this job {timeAgo(emailedBefore.createdAt)}. Follow-ups for that message are in Tracker.
             </Callout>
           )}
           <div className="row">
@@ -352,8 +356,8 @@ export function WritePanel({ job, facts, voiceProfile, settings, hasKey, recipie
       {logged && (
         <Callout tone="ok">
           {logged}{' '}
-          <button className="btn sm" style={{ marginLeft: 4 }} onClick={() => goTo('pipeline')}>
-            View pipeline
+          <button className="btn sm" style={{ marginLeft: 4 }} onClick={() => goTo('tracker')}>
+            See it in Tracker
           </button>
         </Callout>
       )}

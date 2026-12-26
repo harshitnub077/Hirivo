@@ -1,7 +1,7 @@
 // End-to-end test of the built extension in a throwaway headless Chrome profile, with real Groq and
 // Gemini keys (GROQ_API_KEY, GEMINI_API_KEY from the environment) and the fictional resume next to
 // this file. Drives the real side panel: keys, resume import, Analyze, checks, Write, Open in Gmail,
-// tailoring, answers, the job search and Daily 5. Nothing is sent: Gmail only opens a
+// tailoring, answers and the job search. Nothing is sent: Gmail only opens a
 // compose window (to an example.com address). Screenshots land in tests/e2e/shots/.
 // Usage: npm run build && npm run test:e2e -- [jobUrl]   (needs Chrome; set CHROME_PATH if unusual)
 import fs from 'node:fs';
@@ -88,6 +88,24 @@ async function tab(name) {
   await ev(P, `[...document.querySelectorAll('.tabbar button')].find(b => b.innerText.includes(${JSON.stringify(name)})).click()`, true);
   await sleep(700);
 }
+// Opens one of the folded parts of a job's page ("People to write to", "Tailor my resume"…).
+async function fold(name) {
+  const ok = await ev(P, `(() => { const d = [...document.querySelectorAll('details.section')].find(x => x.querySelector('summary').innerText.includes(${JSON.stringify(name)})); if (!d) return false; d.open = true; d.scrollIntoView(); return true; })()`);
+  if (!ok) throw new Error(`no part called ${name}`);
+  await sleep(500);
+}
+async function settingsPage(name) {
+  await ev(P, `document.querySelector('button[aria-label="Settings"]').click()`, true);
+  await sleep(500);
+  await click(name, { within: '.content' });
+}
+/** The job on screen, from Home. */
+async function openJob() {
+  await tab('Home');
+  await click('Open', { exact: true, within: '.pagebar' });
+  await sleep(600);
+}
+const settingsRow = () => ev(P, `new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const q = r.result.transaction('settings').objectStore('settings').get('config'); q.onsuccess = () => res(q.result); }; })`);
 async function shot(name) {
   const { data } = await P.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
@@ -145,8 +163,9 @@ try {
   await shot('01-first-run');
 
   await step('AI keys saved and Groq key test passes', async () => {
-    await tab('You');
+    await waitFor(`!!document.querySelector('.stepper')`, 10000, 'setup');
     await type('input[placeholder="gsk_…"]', process.env.GROQ_API_KEY);
+    if (process.env.GEMINI_API_KEY) await click('I have a Gemini or OpenRouter key instead');
     if (process.env.GEMINI_API_KEY) await type('input[placeholder="AIza…"]', process.env.GEMINI_API_KEY);
     const saved = await ev(P, `new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const q = r.result.transaction('settings').objectStore('settings').get('config'); q.onsuccess = () => res([!!q.result?.groqApiKey, !!q.result?.geminiApiKey]); }; })`);
     if (!saved[0] || (process.env.GEMINI_API_KEY && !saved[1])) throw new Error(`keys saved: groq=${saved[0]} gemini=${saved[1]}`);
@@ -160,7 +179,7 @@ try {
   });
 
   await step('resume PDF read: profile, facts and role suggestions', async () => {
-    await tab('Now');
+    await click('Continue');
     const { root } = await P.send('DOM.getDocument', { depth: -1, pierce: true });
     const { nodeId } = await P.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });
     await P.send('DOM.setFileInputFiles', { nodeId, files: [resumePath] });
@@ -172,6 +191,10 @@ try {
     const name = /Name:\s*Aarav Mehta/.test(t), email = /aarav\.mehta\.test@example\.com/.test(t);
     if (!name || !email || !(Number(facts) >= 5) || roles.length === 0) throw new Error(`name=${name} email=${email} facts=${facts} roles=${roles}`);
     await click('Save and find jobs');
+    await waitFor(`t.includes('What are you looking for?')`, 10000, 'search step');
+    await click('Continue');
+    await waitFor(`t.includes('How may Hirivo act for you?')`, 10000, 'sending step');
+    await click('See my matches');
     await sleep(1500);
     return `${facts} facts; roles: ${roles.join(', ')}`;
   });
@@ -185,20 +208,16 @@ try {
     return facts.join(' || ');
   });
 
-  await step('Analyze reads the live job and Run checks fills the Verdict Strip', async () => {
-    await tab('Now');
-    await click('Analyze this page');
-    await waitFor(`t.includes('Run checks') || t.includes('Recheck')`, 30000, 'job card');
-    await shot('04-analyzed');
-    await click('Run checks');
-    await waitFor(`t.includes('Is it still open?') && /Do you fit\\?/.test(t) && !t.includes('Checking the board')`, 180000, 'checks');
+  await step('Check it reads the live job and fills the verdict', async () => {
+    await tab('Home');
+    await click('Check it');
+    await waitFor(`!!document.querySelector('.verdict-strip.ready')`, 180000, 'checks');
     await sleep(1500);
-    await shot('05-evidence');
+    await shot('05-job');
     const strip = await ev(P, `[...document.querySelectorAll('.verdict-strip .pill, .verdict-strip button')].map(p => p.innerText.replace(/\\n/g, ' '))`);
-    const t = await text();
-    const fit = t.match(/(\d+)%\s*\n?\s*(Strong fit|Partial fit|Not a fit yet)/);
-    if (!fit) throw new Error(`no fit score. strip=${strip}. ${t.slice(t.indexOf('Do you fit'), t.indexOf('Do you fit') + 300)}`);
-    return `strip: ${strip.join(' | ')}; ${fit[0].replace(/\n/g, ' ')}`;
+    await fold('Why this verdict');
+    if (!strip.some((p) => /\d+%/.test(p))) throw new Error(`no fit score. strip=${strip}`);
+    return `strip: ${strip.join(' | ')}`;
   });
 
   await step('evidence table cites only real facts', async () => {
@@ -215,7 +234,9 @@ try {
   });
 
   await step('Write: grounded email with no unsupported claims', async () => {
-    await click('Write', { exact: true, within: '.seg' });
+    await fold('People to write to');
+    await click('Everyone found');
+    await click('Write', { exact: true });
     await sleep(800);
     await type('input[placeholder="Priya Sharma"]', 'Neha Kapoor');
     await type('input[placeholder="Engineering Manager"]', 'Engineering Manager');
@@ -255,14 +276,14 @@ try {
     // Back to the job tab, as a user would; the draft should still be there and not sendable twice.
     await ev(BG, `chrome.tabs.query({ url: ${JSON.stringify(JOB.replace(/\?.*$/, '') + '*')} }).then(t => chrome.tabs.update(t[0].id, { active: true })).then(() => true)`);
     await sleep(1500);
-    await click('Write', { exact: true, within: '.seg' });
     const back = await ev(P, `({ body: [...document.querySelectorAll('textarea')].find(t => t.offsetParent)?.value?.slice(0, 40) || '', btn: [...document.querySelectorAll('button')].filter(b => b.offsetParent).map(b => b.innerText.trim()).filter(b => /Gmail|sent|Logged/i.test(b)) })`);
     await shot('06b-back-on-job');
     return `tab: ${compose.slice(0, 80)}…; logged ${sent.length} (${sent.map((o) => o.recipientName + ' <' + o.recipientEmail + '>').join(', ')}); back on job: ${JSON.stringify(back)}\nSENT BODY:\n${sent[0]?.emailBody}`;
   });
 
-  await step('Resume tab: tailored resume adds no new claims', async () => {
-    await click('Resume', { exact: true, within: '.seg' });
+  await step('tailored resume adds no new claims', async () => {
+    await openJob();
+    await fold('Tailor my resume');
     const btn = await ev(P, `[...document.querySelectorAll('button')].filter(b => b.offsetParent).map(b => b.innerText.trim()).filter(Boolean)`);
     const tailor = btn.find((b) => /tailor/i.test(b));
     if (!tailor) throw new Error(`no tailor button; buttons: ${btn.join(' / ')}`);
@@ -275,8 +296,8 @@ try {
     return t.slice(i, i + 500).replace(/\n+/g, ' | ');
   });
 
-  await step('Answers tab: answers an application question from facts', async () => {
-    await click('Answers', { exact: true, within: '.seg' });
+  await step('answers an application question from facts', async () => {
+    await fold('Answer a question');
     await sleep(600);
     await type('textarea[placeholder="Paste the question here"]', 'Why do you want to work here?');
     const btn = await ev(P, `[...document.querySelectorAll('button.btn.primary.block')].filter(b => b.offsetParent).map(b => b.innerText.trim())[0]`);
@@ -296,18 +317,19 @@ try {
     return answer;
   });
 
-  await step('Pipeline shows the message; Got a reply marks it replied', async () => {
-    await tab('Pipeline');
+  await step('Tracker shows the message; They replied marks it replied', async () => {
+    await tab('Tracker');
+    await click('All', { exact: true, within: '.seg' });
+    await ev(P, `document.querySelector('.track-main').click()`, true);
     await waitFor(`t.includes('Neha Kapoor')`, 10000, 'outreach row');
-    await click('Got a reply');
+    await click('They replied');
     await waitFor(`t.includes('Replied')`, 10000, 'replied pill');
-    await shot('09-pipeline-replied');
+    await shot('09-tracker-replied');
     return 'replied; follow-ups stop';
   });
 
-  await step('Application answers saved in You', async () => {
-    await tab('You');
-    await click('Application answers');
+  await step('Answers saved in Settings', async () => {
+    await settingsPage('Answers');
     await sleep(400);
     const set = async (label, value) => {
       const sel = await ev(P, `(() => { const f = [...document.querySelectorAll('.field, label')].find(x => x.offsetParent && x.innerText.trim().startsWith(${JSON.stringify(label)})); const i = f && f.querySelector('input'); if (!i) return ''; i.id ||= 'e2e-' + Math.random().toString(36).slice(2); return '#' + i.id; })()`);
@@ -361,9 +383,8 @@ try {
   await step('Write to several people: one email each, opened in Gmail one at a time', async () => {
     await ev(BG, String.raw`chrome.tabs.query({ url: ${JSON.stringify(JOB.replace(/\?.*$/, '') + '*')} }).then(t => chrome.tabs.update(t.find(x => !/\/(apply|application)/.test(x.url)).id, { active: true })).then(() => true)`);
     await sleep(1500);
-    await tab('Now');
-    await click('People', { exact: true, within: '.seg' });
-    await sleep(600);
+    await openJob();
+    await fold('People to write to');
     const add = async (name, role, email) => {
       await ev(P, String.raw`(() => { const d = [...document.querySelectorAll('details')].find(x => x.innerText.startsWith('Add someone')); if (d) d.open = true; })()`);
       await type('input[placeholder="Neha Kapoor"]', name);
@@ -394,29 +415,27 @@ try {
     return `picked: ${picked.join(' || ')}\nlogged after first open: ${after.join(', ')}; gmail tabs: ${compose}\n` + drafts.map((d) => `--- ${d.to}\nSubject: ${d.subject}\n${d.body}`).join('\n');
   });
 
-  await step('Autopilot: hand over a job, it reads, checks, fills (submit off, no Gmail: nothing is sent)', async () => {
-    await tab('You');
-    await ev(P, String.raw`(() => { const d = [...document.querySelectorAll('details')].find(x => x.querySelector('summary')?.innerText.trim().startsWith('Autopilot')); d.open = true; d.scrollIntoView(); })()`);
-    await sleep(500);
-    // Never submit to a real company from a test: switch submitting off before turning Autopilot on.
-    await click('Submit applications when every required question is answered');
-    await click('Autopilot on');
-    await sleep(500);
-    const ap = await ev(P, String.raw`new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const q = r.result.transaction('settings').objectStore('settings').get('config'); q.onsuccess = () => res(q.result.autopilot); }; })`);
-    if (!ap?.enabled || ap.submitForms) throw new Error(`autopilot settings wrong for a test: ${JSON.stringify(ap)}`);
+  await step('Automation: hand over a job, it reads, checks, fills (sending and submitting off)', async () => {
+    // Never submit to a real company, send, or take other matches from a test: write the options directly,
+    // since pressing Start would also hand over every good match.
+    await ev(P, `new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const o = r.result.transaction('settings', 'readwrite').objectStore('settings'); const q = o.get('config'); q.onsuccess = () => { o.put({ ...q.result, autopilot: { ...q.result.autopilot, enabled: true, autoApply: false, submitForms: false, sendEmails: false } }).onsuccess = () => res(true); }; }; })`);
+    await P.send('Page.reload');
+    await sleep(2000);
+    const ap = (await settingsRow())?.autopilot;
+    if (!ap?.enabled || ap.submitForms || ap.sendEmails || ap.autoApply) throw new Error(`automation settings wrong for a test: ${JSON.stringify(ap)}`);
     await ev(BG, String.raw`chrome.tabs.query({ url: ${JSON.stringify(JOB.replace(/\?.*$/, '') + '*')} }).then(t => chrome.tabs.update(t.find(x => !/hirivo_e2e|\/(apply|application)/.test(x.url)).id, { active: true })).then(() => true)`);
     await sleep(1500);
-    await tab('Now');
-    await click('Hand to Autopilot');
+    await openJob();
+    await click('Let Hirivo handle it');
     let row;
     for (let i = 0; i < 480; i++) {
       await sleep(1000);
       row = await ev(P, String.raw`new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const q = r.result.transaction('autopilot').objectStore('autopilot').getAll(); q.onsuccess = () => res(q.result[0]); }; })`);
       if (row && !['queued', 'working'].includes(row.status)) break;
     }
-    await tab('Pipeline');
+    await tab('Tracker');
     await sleep(800);
-    await shot('14-autopilot');
+    await shot('14-automation');
     if (!row) throw new Error('nothing was queued');
     const log = row.steps.map((s) => `[${s.tone}] ${s.text}`).join('\n  ');
     if (row.status === 'done' || row.applied) throw new Error('an application was submitted from a test');
@@ -424,14 +443,12 @@ try {
     return `status ${row.status}: ${row.needs}\n  ${log}`;
   });
 
-  await step('Discover finds real jobs for the chosen roles', async () => {
-    await tab('Radar');
-    await waitFor(`/\\d+ matching jobs/.test(t) || (t.includes('For you') && !t.includes('Searching'))`, 240000, 'discover');
+  await step('Search finds real jobs for the chosen roles', async () => {
+    await tab('Matches');
+    await waitFor(`!!document.querySelector('.seg') && !/Searching/.test(t) && !document.querySelector('.content .spin')`, 240000, 'search');
     await sleep(1000);
-    await shot('10-discover');
-    const t = await text();
-    const count = t.match(/(\d+) matching jobs, (\d+) new/)?.[0] || t.match(/For you\s*(\d+)/)?.[0];
-    const first = await ev(P, `[...document.querySelectorAll('.job-card .h2, .list-item .h2, .card .h2')].map(e => e.innerText).filter(x => !/Jobs for you|Your 5/.test(x)).slice(0, 4)`);
+    await shot('10-matches');
+    const count = await ev(P, `[...document.querySelectorAll('.seg button')].map(b => b.innerText).join(' / ')`);
     const st = await ev(P, `new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const q = r.result.transaction('settings').objectStore('settings').get('config'); q.onsuccess = () => res({ chosenRoles: q.result.chosenRoles, search: q.result.search }); }; })`);
     const all = (store) => `new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const q = r.result.transaction('${store}').objectStore('${store}').getAll(); q.onsuccess = () => res(q.result); }; })`;
     const fetches = await ev(P, all('sourceFetches'));
@@ -442,17 +459,6 @@ try {
     const undated = sites.filter((j) => !j.postedAt && j.source !== 'naukri').length;
     const sample = sites.slice(0, 3).map((j) => `${j.source}: ${j.title} @ ${j.company}, ${j.location}${j.distanceKm !== undefined ? ` (${j.distanceKm} km)` : ''}`);
     return `${count}; ${sites.length} from job sites (${undated} undated); e.g. ${sample.join(' / ')}\n  sources: ${health}\n  search: ${JSON.stringify(st.search)}`;
-  });
-
-  await step('Daily 5 picks today\'s roles', async () => {
-    const t0 = await text();
-    if (/Pick my 5 now/.test(t0)) await click('Pick my 5 now');
-    await waitFor(`/for today/.test(t) && !/Pick my 5 now/.test(t)`, 30000, 'daily 5');
-    await sleep(600);
-    await shot('11-daily5');
-    const t = await text();
-    const i = t.indexOf('for today');
-    return t.slice(i - 12, i + 400).replace(/\n+/g, ' | ');
   });
 
   await step('no errors in the panel or background', async () => {

@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, CircleHelp, RefreshCw, XCircle } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, CircleHelp, RefreshCw, XCircle } from 'lucide-react';
 import { db, JobSnapshot } from '../../db';
 import { keywordMatch } from '../../services/keywordMatch';
 import { Callout, Field, Pill } from '../ui';
 import { EvidenceTable } from './FitPanel';
-import type { ViewId } from '../App';
+import type { GoTo } from '../App';
 
 interface Props {
   job: JobSnapshot;
@@ -15,8 +15,7 @@ interface Props {
   hasResume: boolean;
   onRecheck: () => void;
   onUpdateJob: (job: JobSnapshot) => Promise<void>;
-  goTo: (v: ViewId) => void;
-  onWrite: () => void;
+  goTo: GoTo;
 }
 
 type Line = { tone: 'ok' | 'caution' | 'risk' | 'neutral'; text: string };
@@ -92,9 +91,9 @@ function scamLines(job: JobSnapshot): Line[] {
 
 function KeywordCard({ job }: { job: JobSnapshot }) {
   const resume = useLiveQuery(() => db.resumes.get('primary'), []);
-  const facts = useLiveQuery(() => db.facts.toArray(), []) ?? [];
+  const facts = useLiveQuery(() => db.facts.toArray(), []);
   const match = useMemo(
-    () => (resume?.rawText || facts.length ? keywordMatch(`${job.title}\n${job.description}`, `${resume?.rawText || ''}\n${facts.map((f) => f.claim).join('\n')}`) : null),
+    () => (resume?.rawText || facts?.length ? keywordMatch(`${job.title}\n${job.description}`, `${resume?.rawText || ''}\n${(facts ?? []).map((f) => f.claim).join('\n')}`) : null),
     [job.title, job.description, resume?.rawText, facts]
   );
   if (!match || match.present.length + match.missing.length === 0) return null;
@@ -121,14 +120,14 @@ function KeywordCard({ job }: { job: JobSnapshot }) {
   );
 }
 
-export function EvidencePanel({ job, analyzed, checking, hasKey, hasResume, onRecheck, onUpdateJob, goTo, onWrite }: Props) {
+export function EvidencePanel({ job, analyzed, checking, hasKey, hasResume, onRecheck, onUpdateJob, goTo }: Props) {
   const [site, setSite] = useState(job.companyDomain || '');
   const doNotApply = job.fitVerdict === 'DO_NOT_APPLY';
 
   if (!analyzed) {
     return (
       <div className="card">
-        <div className="h2">What Run checks looks at</div>
+        <div className="h2">What the check looks at</div>
         <ul className="checklist" style={{ marginTop: 8 }}>
           <li className="neutral">{ICON.neutral}<span>Whether this exact role is still on the company's own hiring board, and for how long.</span></li>
           <li className="neutral">{ICON.neutral}<span>Scam signs: fees, personal emails, chat-app-only contact, task-job wording and recycled listings.</span></li>
@@ -194,8 +193,8 @@ export function EvidencePanel({ job, analyzed, checking, hasKey, hasResume, onRe
                 ? 'Add your resume so Hirivo can compare it with this job.'
                 : 'The fit check did not finish. Press Recheck.'}{' '}
             {(!hasKey || !hasResume) && (
-              <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => goTo('you')}>
-                Open You
+              <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => goTo('settings', hasKey ? 'resume' : 'ai')}>
+                Add it
               </button>
             )}
           </Callout>
@@ -228,17 +227,10 @@ export function EvidencePanel({ job, analyzed, checking, hasKey, hasResume, onRe
 
       <KeywordCard job={job} />
 
-      {doNotApply ? (
+      {doNotApply && (
         <Callout tone="risk">
           <b>Honest advice: skip this one for now.</b> You'd be spending one of today's messages on a long shot. Close a gap above first, then come back.
-          <div style={{ marginTop: 8 }}>
-            <button className="btn sm" onClick={onWrite}>Write anyway</button>
-          </div>
         </Callout>
-      ) : (
-        <button className="btn primary block" onClick={onWrite}>
-          Write outreach <ArrowRight size={14} />
-        </button>
       )}
     </div>
   );

@@ -49,7 +49,7 @@
       import '@fontsource-variable/geist';
       const q = new URLSearchParams(location.search);
       document.getElementById('caption').textContent = q.get('caption') || 'Hirivo';
-      document.getElementById('panel').src = `/sidepanel.html?demo&view=${encodeURIComponent(q.get('view') || 'now')}`;
+      document.getElementById('panel').src = `/sidepanel.html?demo&view=${encodeURIComponent(q.get('view') || 'home')}`;
     </script>
   </head>
   <body>

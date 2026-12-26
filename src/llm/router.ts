@@ -109,7 +109,7 @@ export async function routeLLMRequest(req: RouteRequest): Promise<RouteResult> {
   }
 
   if (!keys.groq && !keys.gemini && !keys.openrouter) {
-    throw new Error('Add a free Groq key in You → AI keys to use this. It takes about a minute.');
+    throw new Error('Add a free Groq key in Settings → AI keys to use this. It takes about a minute.');
   }
   throw new Error(`Every AI provider failed. ${failures.join(' | ')}`);
 }

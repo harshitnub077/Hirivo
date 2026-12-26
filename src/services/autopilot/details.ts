@@ -13,6 +13,7 @@ export interface PostingDetails {
   description: string;
   applyUrl: string;
   postedAt?: string;
+  poster?: { name: string; role?: string; profileUrl?: string; email?: string };
 }
 
 /** The ATS job id in a posting URL: /jobs/123, ?gh_jid=123, or the path segment after the slug. */

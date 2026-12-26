@@ -330,7 +330,7 @@ function officeAnswer(ctx: FillContext, q: Question) {
   }
   if (ctx.officeOk === 'yes') return 'Yes';
   if (ctx.jobCity && ctx.homeCity) return { leave: `This office is in ${ctx.jobCity}, outside your area around ${ctx.homeCity}. Answer it yourself, or set “Open to relocating” in You.` };
-  return { leave: 'Hirivo doesn’t know where this office is. Set your city and work modes in Radar → Search, or answer it yourself.' };
+  return { leave: 'Hirivo doesn’t know where this office is. Set your city and work modes in Matches → Edit, or answer it yourself.' };
 }
 
 function experienceAnswer(p: FillProfile, q: Question) {
@@ -344,7 +344,7 @@ function experienceAnswer(p: FillProfile, q: Question) {
 }
 
 function internshipAnswer(p: FillProfile, q: Question) {
-  if (!p.availableMonths) return { leave: 'Add how many months you can intern in You → Application answers.' };
+  if (!p.availableMonths) return { leave: 'Add how many months you can intern in Settings → Answers.' };
   const asked = Number(q.label.match(/(\d+)[- ]?months?/i)?.[1]);
   if (asked && (q.kind === 'yesno' || q.kind === 'radio' || q.kind === 'select' || q.kind === 'combobox')) return p.availableMonths >= asked ? 'Yes' : 'No';
   return choose(q, `${p.availableMonths} months`, String(p.availableMonths));
@@ -466,7 +466,7 @@ export function decide(q: Question, p: FillProfile, ctx: FillContext): Decision 
     if (a && typeof a === 'object' && !Array.isArray(a)) return a;
     if (Array.isArray(a) ? a.length : has(a)) return { fill: typeof a === 'string' && !isChoice(q) ? inUnits(q, a) : a!, source: 'profile' };
     // The rule knew what was asked but there's no saved answer: don't let the AI guess personal data.
-    return { leave: 'Not saved in Hirivo yet (You → Profile or Application answers).' };
+    return { leave: 'Not saved in Hirivo yet (Settings → Profile or Answers).' };
   }
   return { ask: true };
 }

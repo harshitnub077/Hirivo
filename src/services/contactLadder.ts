@@ -9,9 +9,10 @@ import type { LinkedInConnection } from '../db';
 import { generateEmailPermutations } from './contactInference';
 import type { SiteLookup } from './contacts/siteLookup';
 import type { Founder } from './people/yc';
+import type { PostingContacts } from './contacts/posting';
 import { applyPattern, patternProof, type LearnedPattern } from './people/emailPattern';
 
-export type EmailStatus = 'listed' | 'from-export' | 'pattern-confirmed' | 'guessed';
+export type EmailStatus = 'in-posting' | 'listed' | 'from-export' | 'pattern-confirmed' | 'guessed';
 
 export interface LadderContact {
   id: string;
@@ -24,6 +25,7 @@ export interface LadderContact {
   profileUrl?: string;
   contactType: 'WARM_CONNECTION' | 'ALUMNI' | 'COLD_HIRING_MGR';
   relevance: number;
+  inPosting?: boolean; // the job posting itself gives this person as the contact
 }
 
 export const TIER_LABELS: Record<LadderContact['tier'], string> = {
@@ -91,6 +93,7 @@ export interface LadderInput {
   domainHasMx?: boolean;
   founders?: Founder[]; // from the company's YC page
   pattern?: LearnedPattern; // the company's email format, proven by real addresses
+  posting?: PostingContacts; // addresses the job posting gives for this role
 }
 
 export function buildLadder(input: LadderInput): LadderContact[] {
@@ -161,6 +164,30 @@ export function buildLadder(input: LadderInput): LadderContact[] {
     });
   }
 
+  // The posting names who to write to: the closest anyone gets to the hiring decision.
+  for (const p of input.posting?.people || []) {
+    const known = out.find((c) => (p.email && c.email?.toLowerCase() === p.email) || (c.tier <= 3 && norm(c.name) === norm(p.name)));
+    if (known) {
+      known.profileUrl ||= p.profileUrl;
+      if (p.email) Object.assign(known, { email: p.email, emailStatus: 'in-posting' });
+      Object.assign(known, { inPosting: true, relevance: Math.max(known.relevance, 110), why: `Named in the job posting. ${known.why}` });
+      continue;
+    }
+    const { note, ...address } = p.email ? { email: p.email, emailStatus: 'in-posting' as const, note: '' } : addressFor(p.name);
+    out.push({
+      id: `post:${p.email || p.profileUrl || p.name}`,
+      tier: 3,
+      name: p.name,
+      role: p.role,
+      why: `${p.profileUrl ? 'Wrote the hiring post' : 'Named in the job posting as the person to write to'}.${note || ''}`,
+      ...address,
+      profileUrl: p.profileUrl,
+      contactType: 'COLD_HIRING_MGR',
+      relevance: 110,
+      inPosting: true,
+    });
+  }
+
   for (const m of input.lookup?.githubMembers || []) {
     out.push({
       id: `gh:${m.login}`,
@@ -175,7 +202,8 @@ export function buildLadder(input: LadderInput): LadderContact[] {
   }
 
   if (input.domain) {
-    const listed = input.lookup?.inboxes[0];
+    const posted = input.posting?.inbox;
+    const listed = posted || input.lookup?.inboxes[0];
     const email = listed || (input.domainHasMx !== false ? `careers@${input.domain}` : undefined);
     if (email) {
       out.push({
@@ -183,9 +211,9 @@ export function buildLadder(input: LadderInput): LadderContact[] {
         tier: 5,
         name: 'Hiring team',
         role: email,
-        why: listed ? `${email} is listed on their website.` : `A common hiring inbox, guessed; ${input.domain} does receive email.`,
+        why: posted ? `${email} is given in the job posting.` : listed ? `${email} is listed on their website.` : `A common hiring inbox, guessed; ${input.domain} does receive email.`,
         email,
-        emailStatus: listed ? 'listed' : 'guessed',
+        emailStatus: posted ? 'in-posting' : listed ? 'listed' : 'guessed',
         contactType: 'COLD_HIRING_MGR',
         relevance: 0,
       });

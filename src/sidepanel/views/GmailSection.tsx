@@ -62,7 +62,7 @@ export function GmailSection({ settings }: { settings: UserSettings }) {
       <div className="stack">
         <Callout tone="ok">
           Connected as <b>{gmail.email}</b>. Emails are saved as real Gmail drafts, follow-ups go in the same thread, and replies are spotted every 3 hours
-          (or with Check now in Pipeline). You still press Send in Gmail.
+          (or with Check replies in Tracker). You still press Send in Gmail.
         </Callout>
         <button className="btn danger" style={{ alignSelf: 'flex-start' }} onClick={() => disconnectGmail()}>
           <Unplug size={14} /> Disconnect Gmail

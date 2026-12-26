@@ -45,6 +45,24 @@ export async function callGroq(
   return { content, model: options.model, totalTokens: data.usage?.total_tokens ?? 0 };
 }
 
+/**
+ * A web search with Groq's built-in browser tool. Returns everything it sent back, sources included,
+ * as text for the caller to pick links from; the caller must check each link itself.
+ */
+export async function groqWebSearch(apiKey: string, question: string): Promise<string> {
+  const payload = { model: 'openai/gpt-oss-20b', messages: [{ role: 'user', content: question }], tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low', max_completion_tokens: 2048 };
+  let res = await post(apiKey, payload);
+  if (res.status === 429) {
+    const wait = retryAfterSeconds(res.headers.get('retry-after'), await res.clone().text());
+    if (wait !== undefined && wait <= 65) {
+      await new Promise((r) => setTimeout(r, (wait + 0.5) * 1000));
+      res = await post(apiKey, payload);
+    }
+  }
+  if (!res.ok) throw new ProviderError(`Groq ${res.status}: ${await errorMessage(res)}`, res.status);
+  return JSON.stringify((await res.json()).choices ?? []);
+}
+
 /** Seconds to wait from a Retry-After header or "Please try again in 3.675s" in the body. */
 export function retryAfterSeconds(header: string | null, body: string): number | undefined {
   const fromHeader = Number(header);

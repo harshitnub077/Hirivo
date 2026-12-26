@@ -4,7 +4,7 @@ import { fetchArbeitnow, fetchHimalayas, fetchJobicy, fetchRemoteOk, fetchRemoti
 import { fetchHn } from '../../src/services/discover/hn';
 import { scoreJob } from '../../src/services/discover/rank';
 
-const profile = { targets: ['engineer', 'developer'], skills: ['react', 'typescript', 'python'], locationPreference: 'anywhere' as const, smallTeamsOnly: false };
+const profile = { targets: ['engineer', 'developer'], queries: ['engineer', 'developer'], skills: ['react', 'typescript', 'python'], locationPreference: 'anywhere' as const, smallTeamsOnly: false, search: { jobType: 'both' as const, workModes: ['onsite' as const, 'hybrid' as const, 'remote' as const], experience: '0-2' as const, city: '', scope: 'remote' as const, radiusKm: 25 as const, postedWithinDays: 30 as const } };
 
 describe.each([
   ['Remotive', fetchRemotive],

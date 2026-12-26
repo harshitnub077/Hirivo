@@ -4,7 +4,7 @@ import { JobSnapshot, ResumeFact, ResumeRecord, TailoredResume, UserSettings } f
 import { checkRewrite, tailorResume } from '../../services/resumeTailor';
 import { buildResumeDoc, downloadFile, toDocx, toMarkdown, toPlainText } from '../../services/resumeExport';
 import { Callout, Pill, useCopy } from '../ui';
-import type { ViewId } from '../App';
+import type { GoTo } from '../App';
 
 interface Props {
   job: JobSnapshot;
@@ -13,7 +13,7 @@ interface Props {
   settings: UserSettings;
   hasKey: boolean;
   onUpdateJob: (job: JobSnapshot) => Promise<void>;
-  goTo: (v: ViewId) => void;
+  goTo: GoTo;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
@@ -25,6 +25,8 @@ export function ResumePanel({ job, facts, resume, settings, hasKey, onUpdateJob,
   const [error, setError] = useState<string | null>(null);
   const [copied, copy] = useCopy();
 
+  // Only when a new version is saved: every other change to the job must leave the draft alone.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => setDraft(job.tailoredResume), [job.id, job.tailoredResume?.createdAt]);
 
   if (facts.length === 0) {
@@ -32,7 +34,7 @@ export function ResumePanel({ job, facts, resume, settings, hasKey, onUpdateJob,
       <Callout>
         Add your resume first. Tailoring only reorders and rewords what it already says.
         <div style={{ marginTop: 8 }}>
-          <button className="btn sm" onClick={() => goTo('you')}>Open You</button>
+          <button className="btn sm" onClick={() => goTo('settings', hasKey ? 'resume' : 'ai')}>Add it</button>
         </div>
       </Callout>
     );

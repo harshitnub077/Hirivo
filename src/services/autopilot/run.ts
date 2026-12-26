@@ -2,7 +2,8 @@
 //   1. read the posting (ATS API, or the page itself),
 //   2. find the company's website and run the Real / Safety / Fit checks,
 //   3. research the people there and recent news,
-//   4. write and send one email per verified address (through the user's own Gmail),
+//   4. write and send one email per founder or hiring person with a verified address, from the job
+//      description and the role the user wants (through the user's own Gmail),
 //   5. open the application, fill every question, and submit when nothing needs the user.
 // Runs in the offscreen document (it needs DOMParser). Tabs, Gmail and notifications are done by
 // the background worker through `AutopilotHost`, so this file can be tested without Chrome.
@@ -16,14 +17,17 @@ import { jobIdOf, logStep, nextQueued, requeueStale, setJob } from './queue';
 import { runJobChecks } from '../jobChecks';
 import { addLinkedInTasks, pickLinkedInPeople, researchPeople } from '../people';
 import { patternProof } from '../people/emailPattern';
-import { AUDIENCE_LABEL, pickRecipients, writeDrafts } from '../multiOutreach';
+import { AUDIENCE_LABEL, hiringContacts, pickRecipients, writeDrafts } from '../multiOutreach';
 import { findHooks, hookForWriter } from '../hookFinder';
 import { dailyCapStatus, recordOutreach, stripCitations } from '../outreach';
 import { gmailConnected } from '../gmail';
 import { setJobStatus } from '../discover';
 import { companyDomainOf } from '../companyDomain';
 import { linkedInPosting } from '../discover/sources/linkedin';
+import { companyPage } from '../linkedinCompany';
 import { resolveCompanyPosting } from './resolve';
+import { isLinkedInPost } from '../contacts/linkedinPosts';
+import { FREE_EMAIL_DOMAINS } from '../scamShield';
 
 export interface ApplyReport {
   status: 'submitted' | 'ready' | 'needs-you' | 'failed';
@@ -52,9 +56,9 @@ export interface AutopilotHost {
 }
 
 const FORM_HOSTS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|myworkdayjobs\.com|smartrecruiters\.com|icims\.com|recruitee\.com|bamboohr\.com|keka\.com|darwinbox\.in|zohorecruit\.(com|in)|freshteam\.com)$/;
-// Addresses Autopilot may email: listed publicly, in the user's own export, or in the company's
+// Addresses Autopilot may email: given in the posting, listed publicly, in the user's own export, or in the company's
 // email format proven by real addresses at that domain. Plain guesses never.
-const VERIFIED = new Set(['listed', 'from-export', 'pattern-confirmed']);
+const VERIFIED = new Set(['in-posting', 'listed', 'from-export', 'pattern-confirmed']);
 const words = (s: string) => stripCitations(s).split(/\s+/).filter(Boolean).length;
 // Job portals: read (LinkedIn logged-out only), never applied on. The company's own board is used
 // when the same job is there.
@@ -101,12 +105,25 @@ export async function runQueue(host: AutopilotHost): Promise<void> {
 }
 
 async function readPosting(item: AutopilotJob, host: AutopilotHost, canRead: boolean): Promise<{ details: PostingDetails; hints: string[] } | null> {
+  if (isLinkedInPost(item.url)) {
+    // Read from the user's own screen when they saved it; there is nothing to fetch.
+    const saved = await db.jobs.get(item.id);
+    if (!saved?.poster) return null;
+    const domain = saved.poster.email?.split('@')[1];
+    return {
+      details: { title: saved.title, company: saved.company, location: saved.location, description: saved.description, applyUrl: item.url },
+      hints: domain && !FREE_EMAIL_DOMAINS.includes(domain) ? [domain] : [],
+    };
+  }
   const fromApi = await atsPosting(item.url).catch(() => null);
   if (fromApi) return { details: { ...fromApi, company: fromApi.company || item.company }, hints: [] };
   if (portalOf(item.url) === 'LinkedIn') {
     // Logged-out only: never a LinkedIn tab with the user's session.
     const li = await linkedInPosting(item.url);
-    return li ? { details: { ...li, applyUrl: item.url }, hints: [] } : null;
+    if (!li) return null;
+    // The company's own LinkedIn page gives its real website, better than a guess from its name.
+    const page = await companyPage(li.companyUrl).catch(() => undefined);
+    return { details: { title: li.title, company: li.company, location: li.location, description: li.description, postedAt: li.postedAt, poster: li.poster, applyUrl: li.applyUrl && FORM_HOSTS.test(new URL(li.applyUrl).hostname) ? li.applyUrl : item.url }, hints: page?.website ? [page.website] : [] };
   }
   if (!canRead && !FORM_HOSTS.test(new URL(item.url).hostname) && !portalOf(item.url)) return null;
   const page = await host.readPage(item.url);
@@ -122,6 +139,8 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
   const stage = (text: string) => setJob(id, { status: 'working', stage: text });
   const settings = await getSettings();
   const ap = settings.autopilot!;
+  // LinkedIn's job page doesn't say "remote"; the search that found it does.
+  const foundRemote = (await db.discovered.toArray()).some((d) => d.remote && jobIdOf(d.url) === id);
 
   // Portals are never applied on. Use the company's own posting when the same job is there.
   const portal = portalOf(item.url);
@@ -146,10 +165,10 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
   const canRead = await host.canReadAnySite();
   const posting = await readPosting(item, host, canRead);
   if (!posting) {
-    await logStep(id, canRead ? 'Couldn’t read this job page.' : 'Couldn’t read this job. Allow Hirivo to read websites in You → Autopilot.', 'risk', { status: 'failed', stage: undefined });
+    await logStep(id, canRead ? 'Couldn’t read this job page.' : 'Couldn’t read this job. Allow Hirivo to read websites in Settings → Automation.', 'risk', { status: 'failed', stage: undefined });
     return;
   }
-  const { details } = posting;
+  const details = foundRemote && !/remote/i.test(posting.details.location) ? { ...posting.details, location: `Remote (${posting.details.location})` } : posting.details;
   await logStep(id, `Read “${details.title}” at ${details.company}.`, 'ok', { title: details.title, company: details.company });
 
   // ---- company and checks ----
@@ -169,6 +188,7 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
     companyDomain: domain,
     location: details.location,
     description: details.description,
+    poster: previous?.poster ?? details.poster,
     postedDate: details.postedAt?.slice(0, 10),
     atsUrl: FORM_HOSTS.test(new URL(details.applyUrl).hostname) ? details.applyUrl : previous?.atsUrl,
     analyzedAt: previous?.analyzedAt ?? 0,
@@ -193,6 +213,10 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
     await host.notify(`Skipped ${details.company}`, why, id);
     return;
   }
+  if (!item.force && item.auto && checked.scamLevel === 'caution') {
+    await logStep(id, `Skipped, doubtful listing: ${checked.scamFindings?.[0]?.text || 'Scam Shield has a warning.'} Press Run anyway if you trust it.`, 'caution', { status: 'skipped', stage: undefined });
+    return;
+  }
   if (!item.force && (checked.ghostScore ?? 0) >= 60 && checked.atsType !== 'unknown') {
     await logStep(id, `Skipped: ${checked.ghostReasons?.[0] || 'the role looks closed on the company’s own board.'}`, 'caution', { status: 'skipped', stage: undefined });
     return;
@@ -211,6 +235,8 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
       connections,
       hasMx: checked.legitDetails?.hasMx,
       canRead,
+      jobText: details.description,
+      poster: checked.poster,
     });
     const people = ladder.filter((c) => c.tier <= 3);
     await logStep(
@@ -225,15 +251,18 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
     );
     const gmail = ap.sendEmails && (await gmailConnected());
     if (ap.sendEmails && !gmail) {
-      await logStep(id, 'Emails skipped: connect Gmail in You → Gmail so Autopilot can send them.', 'caution');
+      await logStep(id, 'Emails skipped: connect Gmail in Settings → Gmail so Hirivo can send them.', 'caution');
     } else if (ap.sendEmails) {
       const sentBefore = new Set((await db.outreach.toArray()).filter((o) => Date.now() - o.createdAt < 60 * 86_400_000).map((o) => o.recipientEmail.toLowerCase()));
       const recipients = pickRecipients(
-        ladder.filter((c) => c.emailStatus && VERIFIED.has(c.emailStatus) && !sentBefore.has((c.email || '').toLowerCase())),
+        // Who counts is decided before anyone is dropped as already emailed, so a second role at
+        // the company doesn't fall through to its inbox.
+        hiringContacts(ladder.filter((c) => c.emailStatus && VERIFIED.has(c.emailStatus)), details.title).filter((c) => !sentBefore.has((c.email || '').toLowerCase())),
+        details.title,
         Math.max(1, Math.min(5, ap.peoplePerCompany || 3))
       );
       if (!recipients.length) {
-        await logStep(id, `No verified email addresses ${domain ? `on ${domain}` : 'found'}; guessed addresses are never emailed automatically.`, 'neutral');
+        await logStep(id, `No founder, HR or hiring manager with a verified email address ${domain ? `at ${domain}` : 'found'}. Nobody else is written to, and guessed addresses are never emailed automatically.`, 'neutral');
       } else {
         await logStep(id, `Writing to ${recipients.map((r) => `${r.name || 'the hiring inbox'} (${AUDIENCE_LABEL[r.audience]})`).join(', ')}.`, 'neutral');
         const hooks = await findHooks({ company: details.company, domain, githubOrg: lookup?.githubOrg, feedUrl: lookup?.feedUrl, siteAllowed: canRead, context: details.description.slice(0, 2500) }).catch(() => []);
@@ -245,7 +274,7 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
           }
           const { used, cap } = await dailyCapStatus();
           if (used >= cap) {
-            await logStep(id, `Today’s email limit (${cap}) is reached; raise it in You → Profile. The rest were not sent.`, 'caution');
+            await logStep(id, `Today’s email limit (${cap}) is reached; raise it in Settings → Automation. The rest were not sent.`, 'caution');
             break;
           }
           if (i > 0) await host.sleep(30_000 + Math.random() * 60_000); // a person doesn't send five emails in one second
@@ -272,13 +301,20 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
       }
     }
     if (wantNotes) {
-      const tasks = await addLinkedInTasks(pickLinkedInPeople(ladder), { id, company: details.company, title: details.title, description: details.description }, facts, { autopilot: true });
-      if (tasks.length) await logStep(id, `Prepared ${tasks.length} LinkedIn ${tasks.length === 1 ? 'note' : 'notes'} in Pipeline (${tasks.map((t) => t.name).join(', ')}). Open each and press Send.`, 'neutral');
+      const tasks = await addLinkedInTasks(pickLinkedInPeople(ladder, details.title), { id, company: details.company, title: details.title, description: details.description }, facts, { autopilot: true });
+      if (tasks.length) await logStep(id, `Prepared ${tasks.length} LinkedIn ${tasks.length === 1 ? 'note' : 'notes'} in Tracker (${tasks.map((t) => t.name).join(', ')}). Open each and press Send.`, 'neutral');
     }
   }
 
   // ---- the application ----
   const applyUrl = details.applyUrl;
+  if (isLinkedInPost(applyUrl)) {
+    // A hiring post has no form: writing to its author is the application.
+    if (emailed.length) await logStep(id, 'This is a hiring post, so the email with your resume is the application.', 'ok', { status: 'done', applied: true, stage: undefined, needs: undefined });
+    else await logStep(id, 'No work email for this post. Send the LinkedIn note waiting in Tracker.', 'caution', { status: 'needs-you', needs: 'Send the LinkedIn note', stage: undefined });
+    if (emailed.length) await markApplied(item.url);
+    return;
+  }
   if (!FORM_HOSTS.test(new URL(applyUrl).hostname)) {
     const where = portalOf(applyUrl);
     const needs = where ? `Apply on ${where}` : 'Apply on the company site';

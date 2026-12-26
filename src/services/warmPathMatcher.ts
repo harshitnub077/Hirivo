@@ -1,4 +1,5 @@
 import { db, LinkedInConnection } from '../db';
+import { parseCsv } from './csv';
 
 export interface WarmPathMatch {
   connection: LinkedInConnection;
@@ -6,93 +7,25 @@ export interface WarmPathMatch {
   matchScore: number;
 }
 
+/**
+ * LinkedIn's connections file. Until 2026-12-20 it had each person's email (when they allowed it),
+ * company and position; since then only the name, profile link and date. Both are read.
+ */
 export function parseLinkedInConnectionsCSV(csvText: string): LinkedInConnection[] {
-  const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const connections: LinkedInConnection[] = [];
-
-  // LinkedIn CSVs often have introductory notes in the first 2-3 lines
-  let headerIndex = -1;
-  for (let i = 0; i < Math.min(lines.length, 10); i++) {
-    const lower = lines[i].toLowerCase();
-    if (lower.includes('first name') && lower.includes('company')) {
-      headerIndex = i;
-      break;
-    }
-  }
-
-  if (headerIndex === -1) {
-    throw new Error('Invalid LinkedIn Connections CSV format. Could not locate "First Name" and "Company" headers.');
-  }
-
-  // Helper to split CSV row handling quoted fields
-  const parseRow = (row: string): string[] => {
-    const result: string[] = [];
-    let insideQuotes = false;
-    let current = '';
-
-    for (let i = 0; i < row.length; i++) {
-      const char = row[i];
-      if (char === '"') {
-        insideQuotes = !insideQuotes;
-      } else if (char === ',' && !insideQuotes) {
-        result.push(current.trim());
-        current = '';
-      } else {
-        current += char;
-      }
-    }
-    result.push(current.trim());
-    return result;
-  };
-
-  const headers = parseRow(lines[headerIndex]).map((h) => h.toLowerCase());
-  const fnIdx = headers.findIndex((h) => h.includes('first name'));
-  const lnIdx = headers.findIndex((h) => h.includes('last name'));
-  const compIdx = headers.findIndex((h) => h === 'company');
-  const posIdx = headers.findIndex((h) => h === 'position');
-  const emailIdx = headers.findIndex((h) => h.includes('email'));
-  const dateIdx = headers.findIndex((h) => h.includes('connected on'));
-  const urlIdx = headers.findIndex((h) => h === 'url' || h.includes('profile url'));
-  const schoolIdx = headers.findIndex((h) => /^(school|education|university|college)/.test(h));
-
-  for (let i = headerIndex + 1; i < lines.length; i++) {
-    const row = parseRow(lines[i]);
-    if (row.length <= Math.max(fnIdx, compIdx)) continue;
-
-    const firstName = fnIdx !== -1 ? row[fnIdx] : '';
-    const lastName = lnIdx !== -1 ? row[lnIdx] : '';
-    const company = compIdx !== -1 ? row[compIdx] : '';
-    const position = posIdx !== -1 ? row[posIdx] : '';
-    const email = emailIdx !== -1 ? row[emailIdx] : '';
-    const connectedOn = dateIdx !== -1 ? row[dateIdx] : '';
-    const url = urlIdx !== -1 ? row[urlIdx] : '';
-    const school = schoolIdx !== -1 ? row[schoolIdx] : '';
-
-    if (!firstName && !company) continue;
-
+  const rows = parseCsv(csvText.replace(/^\ufeff/, ''));
+  // A note about missing emails comes before the headers.
+  const at = rows.slice(0, 12).findIndex((r) => r.some((c) => /^first name$/i.test(c)) && r.length > 2);
+  if (at < 0) throw new Error('This isn’t LinkedIn’s connections file: it has no “First Name” column.');
+  const headers = rows[at].map((h) => h.toLowerCase());
+  const col = (test: RegExp) => headers.findIndex((h) => test.test(h));
+  const cols = { first: col(/^first name/), last: col(/^last name/), company: col(/^company$/), position: col(/^position$/), email: col(/email/), date: col(/connected on/), url: col(/^url$|profile url/), school: col(/^(school|education|university|college)/) };
+  return rows.slice(at + 1).flatMap((row, i) => {
+    const get = (k: keyof typeof cols) => (cols[k] >= 0 ? row[cols[k]] || '' : '');
+    const [firstName, lastName, company, url, school] = [get('first'), get('last'), get('company'), get('url'), get('school')];
+    if (!firstName && !company) return [];
     const companyNormalized = company.toLowerCase().trim();
-
-    connections.push({
-      id: `${firstName}_${lastName}_${companyNormalized}_${i}`,
-      firstName,
-      lastName,
-      fullName: `${firstName} ${lastName}`.trim(),
-      company,
-      companyNormalized,
-      position,
-      email,
-      connectedOn,
-      ...(url ? { url } : {}),
-      ...(school ? { school } : {}),
-    });
-  }
-
-  return connections;
-}
-
-export async function importConnectionsToDB(connections: LinkedInConnection[]): Promise<number> {
-  await db.connections.bulkPut(connections);
-  return connections.length;
+    return [{ id: `${firstName}_${lastName}_${companyNormalized}_${i}`, firstName, lastName, fullName: `${firstName} ${lastName}`.trim(), company, companyNormalized, position: get('position'), email: get('email').toLowerCase(), connectedOn: get('date'), ...(get('email') ? { emailFrom: 'file' as const } : {}), ...(url ? { url } : {}), ...(school ? { school } : {}) }];
+  });
 }
 
 export async function findWarmPaths(targetCompanyName: string): Promise<WarmPathMatch[]> {

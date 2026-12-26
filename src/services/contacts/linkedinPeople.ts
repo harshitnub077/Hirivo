@@ -8,7 +8,7 @@ import { roleIsElsewhere, type TeamPerson } from './teamPage';
 const NOISE = /^(?:view .*profile|•|·|\d+(?:st|nd|rd|th)\+?|(?:1st|2nd|3rd)(?:\+)? degree connection|connect|message|follow|following|pending|status is \w+|current:|past:|summary:|skills:|mutual connections?|.*mutual connections?|.*followers?|linkedin member|premium|open to work|hiring|provides services|send inmail|more|…|\.\.\.)$/i;
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-function leafLines(el: Element): string[] {
+export function leafLines(el: Element): string[] {
   const out: string[] = [];
   for (const node of Array.from(el.querySelectorAll('*'))) {
     if (node.children.length || /^(script|style|svg|path|noscript|img|button)$/i.test(node.tagName)) continue;
@@ -19,8 +19,8 @@ function leafLines(el: Element): string[] {
   return out;
 }
 
-const cleanName = (s: string) => s.replace(/\(.*?\)|,.*$|\b(?:she|he|they)\/\w+\b/gi, '').replace(/[^\p{L}\p{M}' .-]/gu, ' ').replace(/\s+/g, ' ').trim();
-const looksLikeName = (s: string) => {
+export const cleanName = (s: string) => s.replace(/\(.*?\)|,.*$|\b(?:she|he|they)\/\w+\b/gi, '').replace(/[^\p{L}\p{M}' .-]/gu, ' ').replace(/\s+/g, ' ').trim();
+export const looksLikeName = (s: string) => {
   const n = cleanName(s);
   const words = n.split(' ');
   return words.length >= 2 && words.length <= 5 && words.every((w) => /^\p{Lu}/u.test(w) || /^(?:de|da|van|von|bin|al)$/.test(w)) && n.length <= 50;

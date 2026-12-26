@@ -18,6 +18,7 @@ const FOLLOWUP_ALARM = 'followup-check';
 const DISCOVER_ALARM = 'discover-run';
 const DAILY_ALARM = 'daily-5';
 const AUTOPILOT_ALARM = 'autopilot';
+const LINKEDIN_RETRY_ALARM = 'linkedin-retry';
 
 async function ensureAlarms() {
   if (!(await chrome.alarms.get(RADAR_ALARM))) chrome.alarms.create(RADAR_ALARM, { periodInMinutes: 360, delayInMinutes: 1 });
@@ -43,6 +44,7 @@ const JOBS: Record<string, () => Promise<void>> = {
   [DISCOVER_ALARM]: discoverInBackground,
   [DAILY_ALARM]: morningShortlist,
   [AUTOPILOT_ALARM]: startAutopilot,
+  [LINKEDIN_RETRY_ALARM]: () => startSearch('alert', 'linkedin'),
 };
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -108,22 +110,23 @@ async function discoverInBackground() {
 }
 
 /** Searches run in the offscreen document: the job sites need an HTML parser the worker lacks. */
-async function startSearch(reason: 'alert' | 'daily') {
+async function startSearch(reason: 'alert' | 'daily' | 'user', only?: 'linkedin') {
   await ensureOffscreen();
-  chrome.runtime.sendMessage({ target: 'offscreen', action: 'SEARCH_RUN', reason }).catch(() => undefined);
+  chrome.runtime.sendMessage({ target: 'offscreen', action: 'SEARCH_RUN', reason, only }).catch(() => undefined);
 }
 
-async function searchDone(reason: 'alert' | 'daily', newTopMatches: { title: string; company: string }[], handedOver: { title: string; company: string }[] = []) {
+async function searchDone(reason: 'alert' | 'daily' | 'user', newTopMatches: { title: string; company: string }[], handedOver: { title: string; company: string }[] = []) {
   if (handedOver.length) {
     chrome.notifications.create(`autoapply:${Date.now()}`, {
       type: 'basic',
       iconUrl: 'icons/icon128.png',
-      title: `Autopilot is applying to ${handedOver.length} new ${handedOver.length === 1 ? 'match' : 'matches'}`,
-      message: handedOver.slice(0, 3).map((j) => `${j.company}: ${j.title}`).join('\n') + (handedOver.length > 3 ? `\nand ${handedOver.length - 3} more. See Pipeline.` : ''),
+      title: `Hirivo is working on ${handedOver.length} new ${handedOver.length === 1 ? 'match' : 'matches'}`,
+      message: handedOver.slice(0, 3).map((j) => `${j.company}: ${j.title}`).join('\n') + (handedOver.length > 3 ? `\nand ${handedOver.length - 3} more. See Tracker.` : ''),
       priority: 1,
     });
   }
   if (reason === 'daily') return sendDaily5();
+  if (reason === 'user') return; // they asked for it and can see the result
   const settings = await getSettings();
   if (!settings.earlyBirdAlerts || newTopMatches.length === 0) return;
   const top = newTopMatches[0];
@@ -150,7 +153,7 @@ async function nudgeAfterApplying() {
       type: 'basic',
       iconUrl: 'icons/icon128.png',
       title: `No word from ${j.company}?`,
-      message: `You applied for ${j.title} a week ago. A short note to someone on the team helps your application get read. Open the job and press Analyze, then People.`,
+      message: `You applied for ${j.title} a week ago. A short note to someone on the team helps your application get read. Open the job and press Check it.`,
       priority: 1,
     });
     await db.discovered.update(j.id, { nudgedAt: Date.now() });
@@ -167,7 +170,7 @@ async function checkGmailReplies() {
         type: 'basic',
         iconUrl: 'icons/icon128.png',
         title: `${record.recipientName} replied`,
-        message: `About ${record.jobTitle} at ${record.companyName}. Follow-ups stopped; your interview pack is one click away in Pipeline.`,
+        message: `About ${record.jobTitle} at ${record.companyName}. Follow-ups stopped.`,
         priority: 2,
       });
     }
@@ -177,7 +180,7 @@ async function checkGmailReplies() {
         type: 'basic',
         iconUrl: 'icons/icon128.png',
         title: 'Reconnect Gmail',
-        message: 'Hirivo can’t check your replies until you reconnect Gmail (You → Gmail).',
+        message: 'Hirivo can’t check your replies until you reconnect Gmail (Settings → Gmail).',
         priority: 1,
       });
     }
@@ -209,7 +212,7 @@ async function checkFollowups() {
       type: 'basic',
       iconUrl: 'icons/icon128.png',
       title: stage === 1 ? `Time to follow up with ${r.recipientName}` : `Last follow-up for ${r.companyName}`,
-      message: `${r.jobTitle} at ${r.companyName}. Your follow-up is ready in Hirivo → Pipeline.`,
+      message: `${r.jobTitle} at ${r.companyName}. Your follow-up is ready in Hirivo → Tracker.`,
       priority: 1,
     });
     await db.outreach.update(r.id, { notifiedStage: stage });
@@ -405,7 +408,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     return true;
   };
   if (request.action === 'AP_START') return reply(startAutopilot());
+  if (request.action === 'SEARCH_START') return reply(startSearch('user'));
   if (request.action === 'TAB_SCRAPE') return reply(scrapeInTab(String(request.url)));
+  if (request.action === 'SEARCH_DONE') {
+    // LinkedIn asked for a pause: go back for the rest in half an hour, and to LinkedIn only.
+    if (request.linkedinLimited) chrome.alarms.create(LINKEDIN_RETRY_ALARM, { delayInMinutes: 30 });
+    else chrome.alarms.clear(LINKEDIN_RETRY_ALARM);
+  }
   if (request.action === 'SEARCH_DONE') return reply(searchDone(request.reason, request.newTopMatches || [], request.handedOver || []));
   if (request.action === 'AP_CAN_READ') return reply(chrome.permissions.contains({ origins: ['https://*/*'] }).then((ok) => ({ ok })));
   if (request.action === 'AP_READ_PAGE') return reply(readPageInTab(String(request.url)).then((page) => ({ page })));

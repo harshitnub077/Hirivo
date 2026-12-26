@@ -88,12 +88,12 @@ export function ResumeImport({ onDone, compact }: { onDone?: () => void; compact
               ))}
             </div>
           )}
-          {!p.usedAI && <Callout>Read without AI. Add a free Groq key in You → AI keys for sharper facts and role suggestions, then upload again.</Callout>}
+          {!p.usedAI && <Callout>Read without AI. Add a free Groq key in Settings → AI keys for sharper facts and role suggestions, then upload again.</Callout>}
         </section>
 
         <section className="card stack">
           <div className="h2">Which roles should Hirivo find for you?</div>
-          {p.roles.length === 0 && <p className="small muted">No clear match from the resume. Type roles in Radar → Roles you want.</p>}
+          {p.roles.length === 0 && <p className="small muted">No clear match from the resume. You can type them in the next step.</p>}
           {p.roles.map((r) => {
             const on = picked.has(r.title);
             return (

@@ -21,7 +21,7 @@ export function factSentence(f: Pick<ResumeFact, 'claim'>): string | undefined {
 }
 
 /** The fact most related to the job that fits in `room` characters. */
-function pickFact(facts: ResumeFact[], jobText: string, room: number): string | undefined {
+export function pickFact(facts: ResumeFact[], jobText: string, room: number): string | undefined {
   const job = words(jobText);
   return facts
     .filter((f) => f.verified !== false && f.category !== 'EDUCATION')
@@ -31,6 +31,7 @@ function pickFact(facts: ResumeFact[], jobText: string, room: number): string | 
 }
 
 const OPEN: Record<Audience, (role: string, company: string) => string> = {
+  posting: (role, company) => `I'd like to apply for the ${role} role you're hiring for at ${company}.`,
   connection: (role, company) => `I'm applying for the ${role} role at ${company}.`,
   'hiring-manager': (role, company) => `I'm applying for the ${role} role on your team at ${company}.`,
   recruiter: (role, company) => `I've applied for the ${role} role at ${company}.`,
@@ -40,7 +41,8 @@ const OPEN: Record<Audience, (role: string, company: string) => string> = {
   inbox: (role, company) => `I'm applying for the ${role} role at ${company}.`,
 };
 const ASK: Record<Audience, string> = {
-  connection: 'Would you be open to referring me?',
+  posting: 'Would you be open to connecting?',
+  connection: 'Could we have a short chat about it?',
   'hiring-manager': 'Would you be open to connecting?',
   recruiter: 'Happy to share my resume. Open to connecting?',
   founder: 'Would love to connect.',

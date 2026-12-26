@@ -350,7 +350,7 @@ Quiet, exact controls that press.
 - **Style:** 22px, 6px radius, surface-2 with a strong hairline, 11.5px medium text. Tones (ok, caution, risk) swap to the matching wash, border and coloured text. In a collapsible settings row a pill becomes plain coloured text, not a badge.
 
 ### Verdict Strip (signature)
-The four answers on Now (Real, Fit, People, Safety) as one instrument: a 12px container on surface with a strong hairline and sheen, four equal cells split by 1px hairlines. Each cell stacks a muted 11px label with its 14px icon over a 14px semibold value; state colour falls on the value and icon only. On a fresh result the values rise in with a 3px blur, staggered 60ms; Fit counts up. While loading, values become shimmer bars.
+The three answers on a job's page (Safe?, Open?, Your fit) as one instrument: a 12px container on surface with a strong hairline and sheen, three equal cells split by 1px hairlines. Each cell stacks a muted 11px label with its 14px icon over a 14px semibold value; state colour falls on the value and icon only. On a fresh result the values rise in with a 3px blur, staggered 60ms; Fit counts up. While loading, values become shimmer bars.
 
 ### Cards / Containers
 - **Corner Style:** 12px only when a block is a true container (verdict strip, dropzone); at view level a card is flattened into a hairline section.
@@ -368,11 +368,11 @@ The four answers on Now (Real, Fit, People, Safety) as one instrument: a 12px co
 - **Checkbox:** 16px, 5px radius; checked fills jade and the tick scales in over 200ms.
 
 ### Lists
-Rows, not boxes: 10px 8px padding, 8px radius on the hover fill, inset 1px dividers that disappear around the hovered row. Rows rise 4px on entry, staggered 18ms over the first eight. The Daily 5 list numbers each row with a 20px mono rank tile on the jade wash.
+Rows, not boxes: 10px 8px padding, 8px radius on the hover fill, inset 1px dividers that disappear around the hovered row. Rows rise 4px on entry, staggered 18ms over the first eight, always at full opacity.
 
 ### Navigation
-- **Top bar:** 44px; 22px mark and lowercase wordmark on the left, the current host on the right as a 24px mono chip with a 6px jade dot.
-- **Bottom nav:** four equal buttons (Now, Radar, Pipeline, You), 16px icon over an 11.5px medium label. One 8px surface-2 indicator slides between them in 200ms. The active label is ink and its icon jade, lifted 1px; inactive labels are muted. A 7px badge dot with a paper ring scales in at the icon's top right (see the Badge Dot Rule).
+- **Top bar:** 44px; 22px mark and lowercase wordmark on the left, the Settings gear on the right.
+- **Bottom nav:** four equal buttons (Home, Matches, Connections, Tracker), 16px icon over an 11.5px medium label. One 8px surface-2 indicator slides between them in 200ms. The active label is ink and its icon jade, lifted 1px; inactive labels are muted. A 7px badge dot with a paper ring scales in at the icon's top right (see the Badge Dot Rule).
 - **Segmented control:** well track with 3px padding; a surface-3 indicator with sheen slides and resizes to the chosen option. The first placement does not animate.
 - **Underline tabs:** the same component, full-bleed and sticky on a 97% paper blur; the indicator becomes a 2px jade underline sitting on the hairline.
 
@@ -383,7 +383,7 @@ Rows, not boxes: 10px 8px padding, 8px radius on the hover fill, inset 1px divid
 Small mono keycaps (18px, 4px radius, 2px bottom border on surface-2) only for real shortcuts. Today that is Alt+H.
 
 ### Motion
-One grammar: 140ms (`--t-fast`) for colour, border and press; 200ms (`--t`) for movement (indicators, view entry, chevrons, ticks), both on ease-out-expo `cubic-bezier(0.16, 1, 0.3, 1)`. Views fade in from 25% with a 6px rise. Longer durations are kept for data reveals: rows 260ms, verdict values 360ms, meters and the verified-check stroke draw 520ms, timeline rails 600ms, CountUp 650ms with a quartic ease-out. Skeletons shimmer on a 1.1s linear loop.
+One grammar: 140ms (`--t-fast`) for colour, border and press; 200ms (`--t`) for movement (indicators, view entry, chevrons, ticks), both on ease-out-expo `cubic-bezier(0.16, 1, 0.3, 1)`. Views rise 6px at full opacity, so a paused animation never leaves a dim screen. Longer durations are kept for data reveals: rows 260ms, verdict values 360ms, meters and the verified-check stroke draw 520ms, timeline rails 600ms, CountUp 650ms with a quartic ease-out. Skeletons shimmer on a 1.1s linear loop.
 
 ### Named Rules
 **The Still Number Rule.** A count that cannot run must never leave a wrong value on screen. CountUp shows the real number at once when reduced motion is set or the document is hidden, and a settle timer lands it on the value if frames stop mid-count.

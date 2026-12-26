@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "Apply automatically to new matches": which jobs go to Autopilot, how portal jobs are matched to
+// "Take new matches by itself": which jobs go to Autopilot, how portal jobs are matched to
 // the company's own board, and LinkedIn read logged-out.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

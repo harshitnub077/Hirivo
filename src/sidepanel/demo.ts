@@ -6,14 +6,17 @@ import { patchSettings } from '../db/settings';
 export const DEMO_PAGE = { tabId: -1, url: 'https://www.linkedin.com/jobs/view/4040404040', host: 'linkedin.com' };
 
 export async function seedDemo() {
-  if (await db.jobs.get('linkedin:4040404040')) return;
+  if (await db.discovered.get('linkedin:4400000001')) return;
   const now = Date.now();
   const day = 86_400_000;
   await patchSettings({
     userFullName: 'Aarav Mehta',
     groqApiKey: 'demo',
-    targetRoles: ['frontend', 'full stack', 'react'],
-    chosenRoles: ['Frontend Engineer', 'Full Stack Engineer'],
+    setupDone: !location.search.includes('view=setup'),
+    targetRoles: ['ai', 'machine learning', 'ml', 'llm'],
+    chosenRoles: ['AI Intern', 'Machine Learning Intern', 'Generative AI Intern'],
+    search: { jobType: location.search.includes('internonly') ? 'internship' : 'both', workModes: ['remote'], experience: 'fresher', city: '', scope: 'india', radiusKm: 25, postedWithinDays: 7 },
+    autopilot: { enabled: location.search.includes('on'), sendEmails: true, submitForms: true, peoplePerCompany: 2, autoApply: true, dailyLimit: 40 },
     suggestedRoles: [{ title: 'Frontend Engineer', keywords: ['frontend', 'react'], level: 'entry', why: 'React performance work.' }],
     skills: ['react', 'typescript', 'node.js', 'postgresql'],
     locationPreference: 'india',
@@ -75,4 +78,54 @@ export async function seedDemo() {
       createdAt: now - 3 * day, followup1Date: now + day, followup2Date: now + 6 * day, followupsDone: 0, repliedAt: now - day,
     },
   ]);
+
+  // Made-up companies: the demo shows the interface, not real employers' listings.
+  const match = (n: number, title: string, company: string, score: number, hours: number, over: object = {}) => ({
+    id: `linkedin:440000000${n}`, source: 'linkedin' as const, sourceLabel: 'LinkedIn', kind: 'job' as const, title, company, location: 'Remote (India)', remote: true,
+    url: `https://www.linkedin.com/jobs/view/440000000${n}/`, postedAt: now - hours * 3600_000, tags: [], internship: true, score, matchReasons: ['Title matches “ai”', 'Uses python, react'],
+    status: 'new' as const, firstSeenAt: now, screenedAt: now, scamLevel: 'clear' as const, ...over,
+  });
+  const known = (n: number, fullName: string, position: string, company: string, over: object = {}) => ({ id: `demo-${n}`, firstName: fullName.split(' ')[0], lastName: fullName.split(' ')[1], fullName, company, companyNormalized: company.toLowerCase(), position, email: '', connectedOn: '02 Aug 2026', url: `https://www.linkedin.com/in/example-${n}`, ...over });
+  await db.connections.bulkPut([
+    known(1, 'Tara Menon', 'Co-founder & CTO', 'Nimbus Labs', { email: 'tara@nimbuslabs.example', emailFrom: 'file', connectedOn: '14 Mar 2024', headline: 'Co-founder & CTO at Nimbus Labs | Support tools that read the docs' }),
+    known(2, 'Rohan Gupta', 'Talent Acquisition Specialist', 'Orbit Health'),
+    known(3, 'Dev Khanna', 'Founder', 'Lantern Studio'),
+    known(4, 'Aisha Khan', 'Head of Machine Learning', 'Copperleaf Retail', { connectedOn: '09 Jan 2025', lastTalked: now - 200 * day }),
+    known(5, 'Neil Dsouza', 'Software Engineer', 'Tessel'),
+    known(6, 'Kavya Nair', 'Student', 'City College'),
+    known(7, 'Imran Sheikh', '', ''),
+    known(8, 'Leela Bose', '', ''),
+  ]);
+  await db.discovered.bulkPut([
+    match(1, 'AI/ML Intern', 'Nimbus Labs', 92, 3, { salary: '₹25,000/month', smallTeamReason: 'YC W25 · 14 people', posting: { readAt: now, description: 'Help us build and evaluate language-model features used by support teams.\n\nYou know Python and have shipped a project with an LLM.\n\nQuestions? Write to talent@nimbuslabs.example.', poster: { name: 'Tara Menon', role: 'Co-founder & CTO at Nimbus Labs', profileUrl: 'https://www.linkedin.com/in/example-1' }, companyUrl: 'https://www.linkedin.com/company/nimbus-labs/', applicants: '37 applicants', seniority: 'Internship', employment: 'Internship', industry: 'Software Development' } }),
+    match(2, 'Generative AI Intern', 'Orbit Health', 86, 9),
+    match(3, 'Machine Learning Intern, Search', 'Tessel', 81, 26, { salary: '₹20,000/month' }),
+    match(4, 'AI Research Intern', 'Quill & Co', 74, 50, { scamLevel: 'caution', scamNote: 'Contact email hr.quill@gmail.com is a personal address, not a company one.' }),
+    match(5, 'AI Internship with Certificate', 'SkillRise Edu', 70, 5, { scamLevel: 'risk', scamNote: 'Asks you to pay: “certificate fee of Rs 1,499”. Real employers never charge candidates.' }),
+    match(6, 'LLM Engineering Intern', 'Harbor AI', 78, 30, { status: 'applied', appliedAt: now - 3600_000 }),
+    match(7, 'Applied AI Intern', 'Lattice Foods', 69, 60, { status: 'saved' }),
+    match(8, 'AI Engineering Intern', 'Fjord Robotics', 80, 40, { id: 'startups:8', source: 'startups', sourceLabel: 'Seedcamp startups', url: 'https://jobs.example.com/fjord/8', location: 'Anywhere', region: 'abroad', openTo: 'anywhere', teamSize: 10, companySize: '1 to 10 people', smallTeamReason: 'Pre-seed · 1 to 10 people' }),
+    match(9, 'Machine Learning Intern', 'Maple Health', 72, 90, { id: 'workable:9', source: 'workable', sourceLabel: 'Workable', url: 'https://jobs.example.com/maple/9', location: 'Remote', region: 'abroad', openTo: 'unclear' }),
+    match(10, 'AI Intern', 'Alder Bank', 40, 70, { id: 'github:10', source: 'github', sourceLabel: 'Student internship list', url: 'https://jobs.example.com/alder/10', location: 'Toronto, Canada', region: 'abroad', openTo: 'limited' }),
+    match(11, 'Python and AI Intern', 'Banyan Works', 75, 20, { id: 'internshala:11', source: 'internshala', sourceLabel: 'Internshala', url: 'https://internshala.com/internship/detail/example-11', region: 'india', openTo: 'india', applicants: 18, record: 'On Internshala since May 2023: 6 listings, 4 hired.' }),
+    match(12, 'Generative AI Intern', 'Juniper Labs', 76, 28, { id: 'posts:12', source: 'posts', sourceLabel: 'LinkedIn post', url: 'https://www.linkedin.com/posts/example_hiring-aiintern-activity-7540000000000000012-abcd', region: 'india', openTo: 'india', posting: { readAt: now, description: 'We are hiring a Generative AI Intern at Juniper Labs. Remote, six months, paid. DM me with something you built.', poster: { name: 'Isha Varma', profileUrl: 'https://www.linkedin.com/in/example-12' } } }),
+    match(13, 'Machine Learning Engineer', 'Tessel', 83, 6, { internship: false, tags: ['python'], salary: '₹14-20 LPA', matchReasons: ['Title matches “machine learning”', 'Uses python'] }),
+    match(14, 'Junior AI Engineer', 'Copperleaf Retail', 77, 22, { internship: false, matchReasons: ['Title matches “ai”', 'Junior-friendly title'] }),
+    match(15, 'LLM Engineer', 'Quill & Co', 62, 45, { internship: false, matchReasons: ['Close to your role: “llm”'] }),
+  ]);
+  const step = (min: number, text: string, tone: 'ok' | 'neutral' | 'caution' = 'ok') => ({ at: now - min * 60_000, text, tone });
+  const auto = (id: string, company: string, title: string, status: 'needs-you' | 'working' | 'done', min: number, over: object = {}) => ({ id, url: `https://example.com/${id}`, title, company, status, steps: [step(min + 2, `Read “${title}” at ${company}.`), step(min + 1, 'No scam signs. Fit 78%.')], emailed: [], createdAt: now - min * 60_000, updatedAt: now - min * 60_000, ...over });
+  await db.autopilot.bulkPut([
+    auto('demo-1', 'Paperkite', 'AI Intern', 'needs-you', 14, { needs: 'Tick the consent box, then press Submit' }),
+    auto('linkedin:4400000006', 'Harbor AI', 'LLM Engineering Intern', 'done', 60, { applied: true, emailed: ['maya@harbor.example'] }),
+    ...(location.search.includes('on') ? [auto('demo-2', 'Finch', 'ML Intern', 'working', 1, { stage: 'Emailing Ishan Mehra' })] : []),
+  ]);
+  await db.outreach.put({
+    id: 'o3', jobId: 'linkedin:4400000006', companyName: 'Harbor AI', jobTitle: 'LLM Engineering Intern', recipientName: 'Maya Iyer', recipientEmail: 'maya@harbor.example', contactType: 'COLD_HIRING_MGR', channel: 'email',
+    emailSubject: 'LLM internship', emailBody: 'Hi Maya…', linkedInNote: '', factsCited: ['FACT-01'], status: 'SENT', createdAt: now - 3600_000, followup1Date: now + 4 * day, followup2Date: now + 9 * day, followupsDone: 0, autopilot: true,
+  });
+  await db.linkedinTasks.put({ id: 'demo|maya', jobId: 'linkedin:4400000006', company: 'Harbor AI', jobTitle: 'LLM Engineering Intern', name: 'Maya Iyer', role: 'Co-founder', profileUrl: 'https://www.linkedin.com/in/example', note: "Hi Maya, I'm applying for the LLM Engineering Intern role at Harbor AI. I cut checkout page load time 38%. Would love to connect.", audience: 'founder', status: 'todo', createdAt: now - 3600_000 });
+  await db.companyPages.put({ id: 'https://www.linkedin.com/company/nimbus-labs/', name: 'Nimbus Labs', website: 'https://nimbuslabs.example', industry: 'Software Development', size: '11-50 employees', headquarters: 'Bengaluru, Karnataka', founded: '2024', type: 'Privately Held', about: 'Nimbus Labs helps support teams answer faster.', people: [{ name: 'Ravi Pillai', profileUrl: 'https://www.linkedin.com/in/example-9' }], readAt: now, posts: [{ url: 'https://www.linkedin.com/posts/nimbus-labs_activity-1', text: "We're hiring AI/ML interns for January. Remote, paid, six months. Tell us about something you built.", at: now - 2 * day, hiring: true }] });
+  // Fresh, so the demo doesn't start a live search over its own sample jobs.
+  await db.sourceFetches.put({ id: 'linkedin', fetchedAt: now, count: 7 });
 }

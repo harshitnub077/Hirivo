@@ -1,4 +1,4 @@
-// Role targets: the title words Discover, Radar and alerts match job titles against.
+// Role targets: the title words Discover, the watchlist and alerts match job titles against.
 
 // Words that appear in every kind of job title. As a target on their own they match anything:
 // "engineer" matched "Mechanical Engineering Expert" for a backend developer.
@@ -23,8 +23,18 @@ export function cleanTargets(targets: string[] | undefined): string[] {
   return specific.length ? specific : all;
 }
 
+/** One spelling for names people write several ways: "Front-end", "full stack", "Gen AI", "A.I.". */
+export const spelled = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\b(front|back|full)[\s-]+(end|stack)\b/g, '$1$2')
+    .replace(/\bgen(?:erative)?[\s-]*ai\b/g, 'genai')
+    .replace(/\ba\.i\.?(?=\W|$)/g, 'ai')
+    .replace(/\bcyber[\s-]+security\b/g, 'cybersecurity')
+    .trim();
+
 /** Whole-word match, so "ml" doesn't hit "HTML" and "sde" doesn't hit "SDET". */
 export function titleHasTarget(title: string, target: string): boolean {
-  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^a-z0-9+#])${escaped}($|[^a-z0-9+#])`).test(title.toLowerCase());
+  const escaped = spelled(target).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9+#])${escaped}($|[^a-z0-9+#])`).test(spelled(title));
 }

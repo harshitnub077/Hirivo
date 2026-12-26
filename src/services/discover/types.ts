@@ -19,15 +19,23 @@ export interface RawJob {
   tags: string[];
   snippet?: string;
   teamSize?: number;
+  companySize?: string;
   smallTeamReason?: string;
   internship?: boolean;
   monthlyPay?: number; // rupees per month when the source states pay (0 = unpaid)
   applyVia?: DiscoveredJob['applyVia'];
+  posting?: import('../../db').PostingInfo; // hiring posts the user saved: who wrote it and the full text
 }
 
 export interface MatchProfile {
   targets: string[]; // lowercase keywords from the chosen roles
   queries: string[]; // what to type into job-site search boxes, e.g. "backend engineer intern"
+  /** More names for the same roles, for LinkedIn, where each search shows only part of the list. */
+  moreQueries?: string[];
+  /** Other names for the roles, which count for less in a title. */
+  related?: string[];
+  /** LinkedIn: only ask for the last day, because older postings are already in the list. */
+  onlyNew?: boolean;
   skills: string[];
   level?: 'intern' | 'entry' | 'mid' | 'senior';
   locationPreference: 'india' | 'remote' | 'anywhere'; // older sources (remote boards, YC)

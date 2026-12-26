@@ -16,15 +16,26 @@ const ladder: LadderContact[] = [
   c({ id: 'inbox:careers@acme.in', tier: 5, name: 'Hiring team', role: 'careers@acme.in', email: 'careers@acme.in', emailStatus: 'listed', relevance: 0 }),
 ];
 
-describe('picking up to five people', () => {
-  it('takes one of each kind first: someone you know, hiring manager, recruiter, founder, inbox', () => {
-    const picked = pickRecipients(ladder);
-    expect(picked.map((r) => r.audience)).toEqual(['connection', 'hiring-manager', 'recruiter', 'founder', 'inbox']);
-    expect(picked.find((r) => r.audience === 'inbox')?.name).toBe(''); // greeted as the hiring team
+const JOB = 'Backend Engineer';
+
+describe('picking founders and hiring people', () => {
+  it('takes founders and hiring people only: no engineers, no inbox while a person can be reached', () => {
+    expect(pickRecipients(ladder, JOB).map((r) => [r.audience, r.name])).toEqual([
+      ['connection', 'Meera Joshi'], // an engineering manager they know
+      ['founder', 'Asha Rao'],
+      ['hiring-manager', 'Vikram Iyer'],
+      ['recruiter', 'Neha Kapoor'],
+    ]);
+  });
+  it('falls back to the hiring inbox only when no hiring person has an address', () => {
+    const nobody = ladder.filter((x) => x.role === 'Software Engineer' || x.tier === 5);
+    const picked = pickRecipients(nobody, JOB);
+    expect(picked.map((r) => r.audience)).toEqual(['inbox']);
+    expect(picked[0].name).toBe(''); // greeted as the hiring team
   });
   it('never more than five, never without an email, never the same address twice', () => {
-    const doubled = [...ladder, c({ id: 'site:dup', name: 'Neha K', role: 'Recruiter', email: 'NEHA@acme.in' })];
-    const picked = pickRecipients(doubled, 5);
+    const doubled = [...ladder, c({ id: 'site:dup', name: 'Neha K', role: 'Recruiter', email: 'NEHA@acme.in' }), ...[1, 2, 3].map((n) => c({ id: `site:f${n}`, name: `Founder ${n}`, role: 'Co-founder', email: `f${n}@acme.in` }))];
+    const picked = pickRecipients(doubled, JOB, 5);
     expect(picked).toHaveLength(5);
     expect(new Set(picked.map((r) => r.email.toLowerCase())).size).toBe(5);
     expect(picked.some((r) => r.id === 'gh:z')).toBe(false);
