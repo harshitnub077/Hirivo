@@ -42,6 +42,13 @@ await withExtension(9351, async ({ page, bg, text, click, put }) => {
     seen.push(await titles());
   }
   check('Matches: internships, jobs, both', seen.join(' / ') === 'AI Intern / AI Engineer / AI Engineer,AI Intern', seen.join(' / '));
+  await page.run(`document.querySelector('.match [aria-label="Not interested"]').click()`);
+  await until(async () => (await page.run(`document.querySelectorAll('.match').length`)) === 1);
+  await click('.toast button', 'Undo');
+  await until(async () => (await titles()) === 'AI Engineer,AI Intern');
+  check('Matches: hiding one can be undone', true);
+  check('Matches: the dial shows the score', await (async () => (await sleep(900), page.run(`(() => { const d = document.querySelector('.dial .fill'), c = getComputedStyle(d); return parseFloat(c.strokeDashoffset) === 0 && parseFloat(c.strokeDasharray) === 80 && document.querySelector('.dial b').innerText === '80'; })()`)))());
+  check('Inter is loaded', await page.run(`[...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded')`));
   await click('.tabbar button', 'Home');
   await sleep(300);
   check('Home counts no quota', !/reached today|waiting/i.test(await text()));

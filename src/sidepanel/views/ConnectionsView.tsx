@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Check, ChevronDown, Copy, ExternalLink, Mail, RefreshCw, ScanSearch, Send, Sparkles, Upload, Users } from 'lucide-react';
+import { Briefcase, Check, ChevronDown, Copy, ExternalLink, Mail, RefreshCw, ScanSearch, Send, Sparkles, Upload } from 'lucide-react';
 import { db, type ResumeFact, type UserSettings } from '../../db';
 import { MY_CONNECTIONS_PAGE, connectionsPageKind, myConnectionsSearchUrl, parseOwnConnections } from '../../services/contacts/ownConnections';
 import { addFromPage, article, DOWNLOAD_PAGE, handledPeople, markMessaged, profileKey, rankNetwork, readConnectionsFile, saveConnections, sentToday, skipPerson, wantedPhrase, withoutJob, type NetworkGroup, type NetworkPerson } from '../../services/network';
@@ -9,7 +9,7 @@ import { callCompany, callName, connectedSince, setAttached, versionsFor, writeF
 import { openUrl } from '../../services/outreach';
 import type { GoTo } from '../App';
 import { grabActivePageHtml } from '../page';
-import { Callout, Field, Segmented } from '../ui';
+import { Avatar, Callout, Field, Segmented } from '../ui';
 
 type Filter = 'all' | 'openings' | 'email' | NetworkGroup;
 type Notice = { tone: 'ok' | 'caution'; text: string };
@@ -153,9 +153,9 @@ export function ConnectionsView({ settings, facts, goTo }: { settings: UserSetti
       {ranked.length > 0 && (
         <>
           <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, company or role" aria-label="Search your connections" />
-          <div className="row wrap" style={{ gap: 6 }} role="group" aria-label="Show">
+          <div className="chips" role="group" aria-label="Show">
             {filters.map(({ f, n }) => (
-              <button key={f} type="button" className={`chip${filter === f ? ' on' : ''}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>{LABEL[f]} {n}</button>
+              <button key={f} type="button" className={`chip${filter === f ? ' on' : ''}`} aria-pressed={filter === f} onClick={(e) => (setFilter(f), e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }))}>{LABEL[f]} <span className="n">{n}</span></button>
             ))}
           </div>
         </>
@@ -182,11 +182,11 @@ function Person({ open, onToggle, ...rest }: PersonProps & { open: boolean; onTo
   return (
     <article className="track">
       <button type="button" className="track-main" aria-expanded={open} onClick={onToggle}>
-        <Users size={16} className="muted" aria-hidden="true" />
+        <Avatar person name={person.fullName} />
         <span className="grow">
           <span className="h2 truncate">{person.fullName}</span>
           <span className="small muted truncate">{[role, callCompany(person.company)].filter(Boolean).join(' · ')}</span>
-          {opening && <span className="small good truncate">Hiring: {opening.title}</span>}
+          {opening && <span className="small good truncate hiring"><Briefcase aria-hidden="true" /> Hiring: {opening.title}</span>}
         </span>
         {person.email && <Mail size={14} className="muted" aria-label="Has an email" />}
         <ChevronDown className="chev" />

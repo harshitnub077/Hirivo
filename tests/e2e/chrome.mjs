@@ -75,6 +75,12 @@ export async function withExtension(port, fn) {
     const exited = new Promise((r) => chrome.once('exit', r));
     chrome.kill();
     await exited;
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    // Chrome's helper processes can still be writing here for a moment. A temp folder that stays
+    // behind is not a failed check.
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (err) {
+      console.warn(`   could not remove ${profile}: ${err.code}`);
+    }
   }
 }

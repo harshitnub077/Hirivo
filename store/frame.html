@@ -16,7 +16,7 @@
       * { box-sizing: border-box; margin: 0; }
       html, body { width: 1280px; height: 800px; overflow: hidden; background: var(--paper); }
       body {
-        font-family: 'Geist Variable', system-ui, sans-serif;
+        font-family: 'Inter Variable', system-ui, sans-serif;
         color: var(--ink);
         display: flex;
         flex-direction: column;
@@ -46,7 +46,7 @@
       .panel iframe { display: block; width: 400px; height: 662px; border: 0; }
     </style>
     <script type="module">
-      import '@fontsource-variable/geist';
+      import '@fontsource-variable/inter/opsz.css';
       const q = new URLSearchParams(location.search);
       document.getElementById('caption').textContent = q.get('caption') || 'Hirivo';
       document.getElementById('panel').src = `/sidepanel.html?demo&view=${encodeURIComponent(q.get('view') || 'home')}`;

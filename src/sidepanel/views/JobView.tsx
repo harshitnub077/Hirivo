@@ -5,7 +5,7 @@ import { daysSince } from '../../services/atsFeeds';
 import { runJobChecks } from '../../services/jobChecks';
 import { realVerdict, safetyVerdict } from '../../services/verdicts';
 import type { GoTo } from '../App';
-import { Callout, CountUp, loadSession, Pill, saveSession, toneForScore } from '../ui';
+import { Avatar, Callout, CountUp, loadSession, Pill, saveSession, toneForScore } from '../ui';
 import { AnswerPanel } from './AnswerPanel';
 import { AutopilotButton } from './AutopilotViews';
 import { EvidencePanel } from './EvidencePanel';
@@ -95,7 +95,8 @@ export function JobView({ job, onReread, scanning, onUpdateJob, settings, resume
   return (
     <div className="view">
       <button className="back" onClick={() => goTo('home')}><ChevronLeft /> Home</button>
-      <div className="view-head" style={{ alignItems: 'flex-start' }}>
+      <div className="view-head job-head">
+        <Avatar name={job.company || job.title} />
         <div className="grow">
           <h1 className="title">{job.title}</h1>
           <div className="small muted">{meta}</div>

@@ -429,10 +429,10 @@
   ],
   "narrative": {
     "northStar": "The Precise Dark Instrument",
-    "overview": "Hirivo's side panel is a measuring instrument, not a stack of cards. A neutral near-black ground carries three surface steps that are told apart by 1px hairlines rather than shadows; every number is set in Geist Mono with tabular figures, and colour is spent only where it carries meaning: jade for verified, primary and selected, amber for caution, coral for risk. The craft benchmark is the category standard for a dark productivity tool: Linear's calm hierarchy, Raycast's dense lists, Geist's strictness.\n\nThe panel lives at 360-420px, so density is the point. Top-level blocks run full-bleed and are split by a hairline; lists are rows with a hover fill and inset dividers, not boxes. Headings are ink, not muted labels. Motion follows one grammar (a 140ms state change, a 200ms movement, ease-out-expo), with longer reveals kept for data that has just been measured, and all of it collapses under reduced motion.\n\nDark is the default. The light theme is a full, independently tuned token set (deeper jade, darker amber and coral for AA on white), not an inversion. The green check mark and the lowercase \"hirivo\" wordmark are fixed brand assets and stay as they are. Rejected on purpose: every block boxed in a rounded, shadowed card; gradient glows; pill soup; neon-hacker styling.",
+    "overview": "Hirivo's side panel is a measuring instrument. A neutral near-black ground carries three surface steps that are told apart by 1px hairlines rather than shadows; every number uses tabular figures, and colour is spent only where it carries meaning: jade for verified, primary and selected, amber for caution, coral for risk. The craft benchmark is the category standard for a dark productivity tool: Linear's calm hierarchy, Raycast's dense lists, Geist's strictness.\n\nThe panel lives at 360-420px, so density is the point. Top-level blocks run full-bleed and are split by a hairline; lists are rows with a hover fill and inset dividers, not boxes. Headings are ink, not muted labels. Motion follows one grammar (a 140ms state change, a 200ms movement, ease-out-expo), with longer reveals kept for data that has just been measured, and all of it collapses under reduced motion.\n\nDark is the default. The light theme is a full, independently tuned token set (deeper jade, darker amber and coral for AA on white), not an inversion. The green check mark and the lowercase \"hirivo\" wordmark are fixed brand assets and stay as they are. Rejected on purpose: every block boxed in a rounded, shadowed card; gradient glows; pill soup; neon-hacker styling.",
     "keyCharacteristics": [
       "Neutral near-black ground with three surface steps and 1px hairlines; flat by default.",
-      "Geist for text, Geist Mono tabular figures for every number.",
+      "Inter for everything, tabular figures for every number.",
       "One jade primary action per view; state colour sits on values, not surfaces.",
       "Full-bleed hairline sections and row lists instead of cards.",
       "Lucide icons at 1.75 stroke on a two-step scale (16px / 14px).",
@@ -455,8 +455,8 @@
         "section": "colors"
       },
       {
-        "name": "The Mono Figures Rule",
-        "body": "Every number on screen is Geist Mono with tabular figures, so columns of counts and scores align and read as measured.",
+        "name": "The Tabular Figures Rule",
+        "body": "Every number uses tabular figures, so columns of counts and scores align.",
         "section": "typography"
       },
       {
@@ -495,7 +495,7 @@
       "Do split top-level blocks with a 1px hairline and run them full-bleed.",
       "Do keep one jade primary per view state; make the rest secondary or ghost.",
       "Do put state colour on the value and its icon, and leave labels muted.",
-      "Do set every number in Geist Mono with tabular figures.",
+      "Do set every number in tabular figures.",
       "Do use Lucide at 1.75 stroke, 16px with controls and rows, 14px with small text.",
       "Do move things with 140ms / 200ms on cubic-bezier(0.16, 1, 0.3, 1), and slide one indicator rather than swapping highlights.",
       "Do head sections with 13.5px semibold ink titles.",

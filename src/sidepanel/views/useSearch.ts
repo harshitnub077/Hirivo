@@ -31,6 +31,10 @@ export function useSearch() {
   return { run, running: running || asked, loaded: rows !== undefined, error: error || (!running && run?.error) || null, start };
 }
 
+/** How far the sites are, 0 to 100. Undefined while it checks what it found: that has no count. */
+export const progressValue = (run: SearchRun | undefined): number | undefined =>
+  run && !run.finishedAt && run.phase === 'searching' && run.sitesTotal ? Math.round((run.sitesDone / run.sitesTotal) * 100) : undefined;
+
 /** What a running search is doing, in one line. */
 export function progressText(run: SearchRun | undefined): string {
   if (!run || run.finishedAt || !run.sitesTotal) return 'Starting the search…';

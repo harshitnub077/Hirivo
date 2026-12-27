@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowRight, Briefcase, GraduationCap, Pause, Play, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Briefcase, ChevronRight, GraduationCap, Pause, Play, ShieldCheck } from 'lucide-react';
 import { db, type UserSettings } from '../../db';
 import { patchSettings } from '../../db/settings';
 import { MAX_PER_DAY, pickAutoMatches } from '../../services/autopilot/auto';
@@ -10,18 +10,19 @@ import type { JobKind } from '../../services/discover/roles';
 import { gmailConnected } from '../../services/gmail';
 import { type TrackerInput, type TrackerRow } from '../../services/tracker';
 import type { GoTo } from '../App';
-import { Callout, CountUp, timeAgo } from '../ui';
+import { Callout, CountUp, Progress, timeAgo } from '../ui';
 import { AUTOMATION_DEFAULTS } from './AutopilotViews';
 import { KIND_LABEL, ofKind, searchCovers, shownKind } from './KindFilter';
 import { MatchRow } from './MatchesView';
 import { PageBar, type PageBarProps } from './PageBar';
 import { TrackerItem } from './TrackerView';
-import { progressText, useSearch } from './useSearch';
+import { progressText, progressValue, useSearch } from './useSearch';
 
+/** One cell of the status card: how many are new, and the way in. */
 function Tile({ kind, icon, n, covered, onOpen }: { kind: JobKind; icon: React.ReactNode; n: number; covered: boolean; onOpen: (k: JobKind) => void }) {
   return (
     <button type="button" className="tile" onClick={() => onOpen(kind)}>
-      <span className="tile-head">{icon} {KIND_LABEL[kind]}</span>
+      <span className="tile-head">{icon} {KIND_LABEL[kind]} <ChevronRight className="go" aria-hidden="true" /></span>
       <span className="tile-num"><CountUp value={n} /></span>
       <span className="small muted">{n || covered ? 'new to look at' : 'not in your search yet'}</span>
     </button>
@@ -83,6 +84,7 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
   return (
     <div className="view">
       <section className={`hero${on ? ' on' : ''}`}>
+        {running && <Progress value={progressValue(run)} label="Search progress" />}
         <div className="hero-top">
           <h1 className="hero-title">{on && ready && <i className="live" aria-hidden="true" />}{title}</h1>
           {!ready ? (
@@ -129,14 +131,13 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
             </div>
           </div>
         )}
+        {ready && (
+          <div className="tiles">
+            <Tile kind="internship" icon={<GraduationCap />} n={fresh.filter(ofKind('internship')).length} covered={searchCovers(settings, 'internship')} onOpen={open} />
+            <Tile kind="fulltime" icon={<Briefcase />} n={fresh.filter(ofKind('fulltime')).length} covered={searchCovers(settings, 'fulltime')} onOpen={open} />
+          </div>
+        )}
       </section>
-
-      {ready && (
-        <div className="tiles">
-          <Tile kind="internship" icon={<GraduationCap />} n={fresh.filter(ofKind('internship')).length} covered={searchCovers(settings, 'internship')} onOpen={open} />
-          <Tile kind="fulltime" icon={<Briefcase />} n={fresh.filter(ofKind('fulltime')).length} covered={searchCovers(settings, 'fulltime')} onOpen={open} />
-        </div>
-      )}
 
       <PageBar {...pageBar} />
 
@@ -149,7 +150,7 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
       {needs.length > 0 && (
         <section className="part">
           <div className="part-head">
-            <h2 className="h1">Needs you</h2>
+            <h2 className="h1">Needs you <span className="n">{needs.length}</span></h2>
             {needs.length > 4 && <button className="linklike small" onClick={() => goTo('tracker')}>All {needs.length}</button>}
           </div>
           <div className="list">
@@ -166,7 +167,7 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
         {best.length ? (
           <div className="list">{best.slice(0, 3).map((j) => <MatchRow key={j.id} job={j} settings={settings} goTo={goTo} />)}</div>
         ) : (
-          <div className="row between">
+          <div className="panel row between">
             <p className="small muted">{running ? progressText(run) : kind ? `No new ${KIND_LABEL[kind].toLowerCase()} right now.` : 'Nothing new right now.'}</p>
             {!running && <button className="btn sm" onClick={search}>Search now</button>}
           </div>
@@ -174,11 +175,17 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
       </section>
 
       {(messages > 0 || applied > 0) && (
+        <section className="part">
+        <div className="part-head">
+          <h2 className="h1">So far</h2>
+          <button className="linklike small" onClick={() => goTo('tracker')}>Tracker</button>
+        </div>
         <dl className="totals">
           <div><dt>Messages</dt><dd className="num">{messages}</dd></div>
           <div><dt>Applied</dt><dd className="num">{applied}</dd></div>
           <div><dt>Replies</dt><dd className="num">{replies}{messages ? <small> {Math.round((replies / messages) * 100)}%</small> : null}</dd></div>
         </dl>
+        </section>
       )}
     </div>
   );

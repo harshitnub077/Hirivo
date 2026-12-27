@@ -11,6 +11,9 @@
 - A site that never answers is given up on, so it can't hold up the search. Adding jobs to an internship search keeps the internships already found.
 
 **Screens**
+- New look: the Inter font, clear sections, letter tiles for companies and people, and a dial for the match score.
+- Hiding or saving a match can be undone. A search shows how far it is.
+- Tracker is grouped: needs you, replied, in progress, closed.
 - Home says what Hirivo is doing in plain words and how many internships and jobs are new.
 - Matches has a search box, sorting, and filters for place, competition and pay.
 - Connections writes each person several messages, sends from your Gmail, and reads jobs from a LinkedIn page you open.
