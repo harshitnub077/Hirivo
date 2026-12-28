@@ -17,7 +17,7 @@ await withExtension(9352, async ({ page, text, click, rows, put }) => {
   await put('settings', 'config', {
     setupDone: true, groqApiKey: 'gsk_not_a_real_key', chosenRoles: roles, targetRoles: words,
     search: { jobType: 'both', scope: 'india', city: '', radiusKm: 25, workModes: ['remote'], experience: 'fresher', postedWithinDays: 7 },
-    autopilot: { enabled: false, sendEmails: false, submitForms: false, linkedinNotes: false, autoApply: false, minScore: 1000, peoplePerCompany: 1 },
+    autopilot: { enabled: false, sendEmails: false, linkedinNotes: false, autoApply: false, minScore: 1000, peoplePerCompany: 1 },
   });
   await put('resumes', 'primary', { rawText: 'Test Student. Python, PyTorch, React.', updatedAt: now });
   await page.send('Page.reload');

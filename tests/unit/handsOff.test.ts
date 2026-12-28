@@ -3,21 +3,22 @@
 // user answers a question once so every waiting application can finish.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, type AutopilotJob, type DiscoveredJob } from '../../src/db';
-import { patchSettings } from '../../src/db/settings';
+import { getSettings, patchSettings } from '../../src/db/settings';
 import { decide, type Question } from '../../src/content/formEngine';
-import { openQuestions, rememberAnswers, resumeAnswered } from '../../src/services/answerMemory';
+import { openQuestions, ownWriting, rememberAnswers, resumeAnswered, savedAnswers } from '../../src/services/answerMemory';
 import { pickAutoMatches } from '../../src/services/autopilot/auto';
 import { canApplyAt, finishesAlone, portalOf } from '../../src/services/autopilot/hosts';
 import { enqueue, mayAct, nextQueued, pauseAll } from '../../src/services/autopilot/queue';
 import { needFrom } from '../../src/services/jobNeed';
 import { runQueue, type AutopilotHost } from '../../src/services/autopilot/run';
-import { buildFillProfile, fillJobContext } from '../../src/services/formAutofill';
+import { bestMatch } from '../../src/services/autopilot/resolve';
+import { buildFillProfile, fillJobContext, phoneParts } from '../../src/services/formAutofill';
 import type { UserSettings } from '../../src/db';
 
 const NOW = Date.now();
 const match = (id: string, over: Partial<DiscoveredJob> = {}): DiscoveredJob => ({ id, source: 'boards', sourceLabel: '', kind: 'job', title: 'AI Intern', company: `Co ${id}`, location: 'Remote', remote: true, url: `https://x.dev/${id}`, tags: [], score: 70, matchReasons: [], status: 'new', firstSeenAt: NOW, ...over });
 const held = (id: string, over: Partial<AutopilotJob> = {}): AutopilotJob => ({ id, url: `https://${id}`, title: 'AI Intern', company: id, status: 'needs-you', steps: [], emailed: [], auto: true, createdAt: NOW, updatedAt: NOW, asks: [{ label: 'T-shirt size?', kind: 'text', options: [] }], asksOnly: true, ...over });
-const on = { autopilot: { enabled: true, sendEmails: true, submitForms: true, peoplePerCompany: 1, autoApply: true } };
+const on = { autopilot: { enabled: true, sendEmails: true, autoSubmit: true, peoplePerCompany: 1, autoApply: true } };
 
 beforeEach(() => Promise.all([db.autopilot.clear(), db.answers.clear(), db.discovered.clear(), db.jobs.clear()]));
 
@@ -141,4 +142,56 @@ describe('what a job needs', () => {
     ['Data Intern', 'Competitive salary and benefits.\nExperience with SQL, Python', 'experience with SQL and Python'],
     ['Data Intern', 'We are a passionate team with great culture. Free lunch and health insurance.', undefined],
   ])('%s: %s', (title, description, asks) => expect(needFrom({ title, description }, about).asksFor).toBe(asks));
+});
+
+describe('learning from forms', () => {
+  it('fills blanks in the profile, never overwrites it, and keeps examples apart', async () => {
+    await db.answers.clear();
+    await patchSettings({ noticePeriod: 'Immediately', preferredLocation: '' });
+    await rememberAnswers([
+      { label: 'Notice period', value: '15 days', corrected: true, field: 'noticePeriod' },
+      { label: 'Location (City)', value: 'Pune, Maharashtra, India', field: 'preferredLocation' },
+      { label: 'Why us?', value: 'x'.repeat(90), example: 'Acme' },
+    ]);
+    expect(await getSettings()).toMatchObject({ noticePeriod: 'Immediately', preferredLocation: 'Pune, Maharashtra, India' });
+    expect((await savedAnswers()).map((a) => a.label).sort()).toEqual(['Location (City)', 'Notice period']);
+    expect((await ownWriting()).map((a) => a.example)).toEqual(['Acme']);
+  });
+  it('stops opening more by itself once eight wait for a yes', async () => {
+    await db.autopilot.clear();
+    await patchSettings({ autopilot: { ...on.autopilot } });
+    await db.autopilot.bulkPut(Array.from({ length: 8 }, (_, i) => ({ ...held(`r${i}`), ready: true, tabId: i + 1 })));
+    await enqueue([{ url: 'https://jobs.lever.co/a/1', title: 'AI Intern', company: 'A' }], { auto: true });
+    expect(await nextQueued()).toBeUndefined();
+    await enqueue([{ url: 'https://jobs.lever.co/b/1', title: 'AI Intern', company: 'B' }]);
+    expect((await nextQueued())?.company).toBe('B');
+    await db.autopilot.update('r0', { status: 'done' });
+    await db.autopilot.delete('jobs.lever.co/b/1');
+    expect((await nextQueued())?.company).toBe('A');
+  });
+});
+
+describe('finding the real form', () => {
+  const roles = (...t: string[]) => t.map((title, i) => ({ title, url: `https://x/${i}` }));
+  it('takes the closest title, and none on a toss-up', () => {
+    expect(bestMatch(roles('Machine Learning Intern, PhD', 'Machine Learning Intern, Masters'), 'Machine Learning Intern, Masters')?.url).toBe('https://x/1');
+    expect(bestMatch(roles('Machine Learning Intern, Ads', 'Machine Learning Intern, Search'), 'Machine Learning Intern')).toBeUndefined();
+    expect(bestMatch(roles('Sales Intern'), 'AI Intern')).toBeUndefined();
+  });
+});
+
+describe('phone numbers and cities', () => {
+  it.each([
+    ['9876543210', '', '+91 9876543210', '9876543210', '+91'],
+    ['09876543210', '+91', '+91 9876543210', '9876543210', '+91'],
+    ['919876543210', '', '+91 9876543210', '9876543210', '+91'],
+    ['+91 98765 43210', '', '+91 98765 43210', '9876543210', '+91'],
+    ['+44 7700 900123', '', '+44 7700 900123', '7700900123', '+44'],
+    ['', '+91', '', '', '+91'],
+  ])('%s', (raw, dial, full, local, code) => expect(phoneParts(raw, dial)).toEqual({ full, local, dial: code }));
+  it('knows a country is not a city, and a city by its other name', () => {
+    const p = (preferredLocation: string) => buildFillProfile({ preferredLocation, userPhone: '9876543210' } as UserSettings);
+    expect(p('India')).toMatchObject({ city: '', country: 'India', dialCode: '+91' });
+    expect(p('Bangalore').cityNames).toEqual(expect.arrayContaining(['Bangalore', 'Bengaluru']));
+  });
 });

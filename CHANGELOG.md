@@ -1,5 +1,28 @@
 # Changelog
 
+## 4.3.0
+
+**You decide what is submitted**
+- When an application is filled in, Hirivo asks on the page: **Submit application** or **Don't submit**. It sends exactly what you see, with your changes. You can switch this off in Settings.
+- Filled forms wait in their own tabs. With eight waiting, Hirivo opens no more until you answer some.
+- **Apply for me** opens the form straight away and fills it in before writing to anyone. The button shows how far it is.
+
+**Forms**
+- City boxes that search as you type are filled in (Greenhouse, Lever, Ashby), with your own city rather than the first one listed.
+- Picks +91 for India in any country-code list, and leaves the code off the number when it has its own box.
+- "Years of React" no longer gets your total years of experience. A skill your resume never mentions is none.
+- Never makes up a US state for someone who lives elsewhere.
+
+**Learning**
+- Keeps what you type or change on a form and uses it on the next one. Your correction comes before Hirivo's answer.
+- Adds details your profile was missing, such as your city.
+- Written answers start from what the job needs and sound more like your own longer answers.
+
+**LinkedIn jobs**
+- Looks for the job's own form in the posting, on eight hiring systems and on the company's careers page.
+- When only LinkedIn knows the form, opens the job for you to press Apply and takes over on the company's page. Says when a job is Easy Apply only.
+- Checks that a job board really belongs to the company, and picks the closest title when several are alike.
+
 ## 4.2.0
 
 **Filling applications**

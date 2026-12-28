@@ -418,11 +418,11 @@ try {
   await step('Automation: hand over a job, it reads, checks, fills (sending and submitting off)', async () => {
     // Never submit to a real company, send, or take other matches from a test: write the options directly,
     // since pressing Start would also hand over every good match.
-    await ev(P, `new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const o = r.result.transaction('settings', 'readwrite').objectStore('settings'); const q = o.get('config'); q.onsuccess = () => { o.put({ ...q.result, autopilot: { ...q.result.autopilot, enabled: true, autoApply: false, submitForms: false, sendEmails: false } }).onsuccess = () => res(true); }; }; })`);
+    await ev(P, `new Promise(res => { const r = indexedDB.open('HirivoDB'); r.onsuccess = () => { const o = r.result.transaction('settings', 'readwrite').objectStore('settings'); const q = o.get('config'); q.onsuccess = () => { o.put({ ...q.result, autopilot: { ...q.result.autopilot, enabled: true, autoApply: false, autoSubmit: false, sendEmails: false } }).onsuccess = () => res(true); }; }; })`);
     await P.send('Page.reload');
     await sleep(2000);
     const ap = (await settingsRow())?.autopilot;
-    if (!ap?.enabled || ap.submitForms || ap.sendEmails || ap.autoApply) throw new Error(`automation settings wrong for a test: ${JSON.stringify(ap)}`);
+    if (!ap?.enabled || ap.autoSubmit || ap.sendEmails || ap.autoApply) throw new Error(`automation settings wrong for a test: ${JSON.stringify(ap)}`);
     await ev(BG, String.raw`chrome.tabs.query({ url: ${JSON.stringify(JOB.replace(/\?.*$/, '') + '*')} }).then(t => chrome.tabs.update(t.find(x => !/hirivo_e2e|\/(apply|application)/.test(x.url)).id, { active: true })).then(() => true)`);
     await sleep(1500);
     await openJob();

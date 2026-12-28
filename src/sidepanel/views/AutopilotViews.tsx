@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Zap } from 'lucide-react';
-import type { UserSettings } from '../../db';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, type AutopilotJob, type UserSettings } from '../../db';
 import { patchSettings } from '../../db/settings';
 import { AUTO_DEFAULTS, MAX_PER_DAY } from '../../services/autopilot/auto';
-import { allowAnySite, canReadAnySite, handToAutopilot } from '../../services/autopilot/client';
-import { AUTOMATION_DEFAULTS } from '../../services/autopilot/queue';
+import { allowAnySite, canReadAnySite, finishForm, handToAutopilot, watchWork } from '../../services/autopilot/client';
+import { AUTOMATION_DEFAULTS, jobIdOf } from '../../services/autopilot/queue';
 import type { GoTo } from '../App';
 import { Callout, Field } from '../ui';
 
@@ -54,7 +55,7 @@ export function AutomationSettings({ settings }: { settings: UserSettings }) {
   const set = (patch: Partial<typeof ap>) => patchSettings({ autopilot: { ...ap, ...patch } });
   const [anySite, setAnySite] = useState(true);
   useEffect(() => void canReadAnySite().then(setAnySite), []);
-  const Row = ({ k, title, children }: { k: 'sendEmails' | 'submitForms' | 'linkedinNotes' | 'autoApply' | 'watch'; title: string; children: string }) => (
+  const Row = ({ k, title, children }: { k: 'sendEmails' | 'linkedinNotes' | 'autoApply' | 'watch'; title: string; children: string }) => (
     <label className="opt">
       <input type="checkbox" checked={Boolean(ap[k])} onChange={(e) => set({ [k]: e.target.checked })} />
       <span><b>{title}</b><small>{children}</small></span>
@@ -70,9 +71,14 @@ export function AutomationSettings({ settings }: { settings: UserSettings }) {
       )}
       <Row k="autoApply" title="Take new matches by itself">After each search, new jobs above the score below. Off: only jobs you hand over.</Row>
       <Row k="sendEmails" title="Send emails">To founders, HR and hiring managers, at verified work addresses only, with your resume attached.</Row>
-      <Row k="submitForms" title="Submit applications">When every required question is answered. Off: Hirivo fills the form and you press Submit.</Row>
+      <Field label="When an application is filled in">
+        <select value={ap.autoSubmit ? 'auto' : 'ask'} onChange={(e) => set({ autoSubmit: e.target.value === 'auto' })}>
+          <option value="ask">Ask me before it is submitted</option>
+          <option value="auto">Submit it without asking</option>
+        </select>
+      </Field>
       <RoutineAgreements settings={settings} />
-      <Row k="watch" title="Show me each application">It opens in a tab where you can watch every answer go in, with five seconds to stop it before Submit. If you go to another tab, Hirivo carries on without pulling you back.</Row>
+      <Row k="watch" title="Show me each application">It opens in a tab where you can watch every answer go in. If you go to another tab, Hirivo carries on without pulling you back.</Row>
       <Row k="linkedinNotes" title="Write LinkedIn notes">For you to send. Hirivo never acts on LinkedIn.</Row>
       <Field label="Apply to">
         <select value={ap.jobKind ?? ''} onChange={(e) => set({ jobKind: (e.target.value || undefined) as typeof ap.jobKind })}>
@@ -91,6 +97,18 @@ export function AutomationSettings({ settings }: { settings: UserSettings }) {
   );
 }
 
+/** Where one job is, on its own button: what Hirivo is doing, and what a press does now. */
+function liveLabel(row: AutopilotJob): { text: string; title?: string; act?: () => void } | undefined {
+  const { progress: p, watchTab } = row;
+  if (row.status === 'queued') return { text: 'In the queue' };
+  if (row.status === 'working')
+    return { text: p?.total ? `Filling ${p.done} of ${p.total}` : /form|board/i.test(row.stage || '') ? 'Finding the form' : 'Checking the job', title: watchTab !== undefined ? 'Watch it' : undefined, act: watchTab !== undefined ? () => void watchWork(watchTab) : undefined };
+  if (row.applied) return { text: 'Applied' };
+  if (row.status === 'needs-you' && row.formUrl) return { text: row.ready ? 'Review and submit' : 'Finish it', title: 'Opens the filled-in form', act: () => void finishForm(row.id) };
+  if (row.status === 'needs-you' && /^Apply on/.test(row.needs || '')) return { text: row.needs!, title: 'Press Apply there. If it opens the company’s site, Hirivo fills in the form.', act: () => void finishForm(row.id) };
+  return undefined;
+}
+
 /** "Apply for me": one job, or all saved ones, start to finish. */
 export function AutopilotButton({ jobs, settings, goTo, label = 'Apply for me', className = 'btn sm', compact = false }: { jobs: { url: string; title: string; company: string }[]; settings: UserSettings; goTo: GoTo; label?: string; className?: string; compact?: boolean }) {
   const [state, setState] = useState<'off' | 'taken' | 'already' | null>(null);
@@ -100,11 +118,14 @@ export function AutopilotButton({ jobs, settings, goTo, label = 'Apply for me', 
     setState((await handToAutopilot(jobs)) ? 'taken' : 'already');
   };
   const ap = { ...AUTOMATION_DEFAULTS, ...settings.autopilot };
-  const does = [ap.sendEmails && 'email the hiring people', ap.submitForms ? 'fill in and submit the application' : 'fill in the application'].filter(Boolean).join(' and ');
+  const does = [ap.autoSubmit ? 'fill in and submit the application' : 'fill in the application and ask before submitting', ap.sendEmails && 'email the hiring people'].filter(Boolean).join(', and ');
+  // One job: the button goes on to say how far it is.
+  const row = useLiveQuery(() => (jobs.length === 1 ? db.autopilot.get(jobIdOf(jobs[0].url)) : undefined), [jobs.length, jobs[0]?.url]);
+  const live = row && liveLabel(row);
   return (
     <>
-      <button className={className} disabled={!jobs.length || state === 'taken' || state === 'already'} aria-expanded={!on ? state === 'off' : undefined} title="Finds the founders and hiring people, writes to them, and applies" onClick={hand}>
-        <Zap /> {state === 'taken' ? 'On it' : state === 'already' ? 'Already on it' : label}
+      <button className={className} disabled={!jobs.length || (live ? !live.act : state === 'taken' || state === 'already')} aria-expanded={!on ? state === 'off' : undefined} title={live?.title ?? 'Opens the application, fills it in and asks before submitting'} onClick={live?.act ?? hand}>
+        <Zap /> {live?.text ?? (state === 'taken' ? 'On it' : state === 'already' ? 'Already on it' : label)}
       </button>
       {state === 'off' && !on && (
         <div className="note stack fade-in" style={{ flexBasis: '100%', order: 9 }}>

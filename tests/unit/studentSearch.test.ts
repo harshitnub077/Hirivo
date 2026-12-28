@@ -86,7 +86,7 @@ describe('screening for fakes', () => {
 });
 
 describe('how many a day', () => {
-  const ap = { enabled: true, sendEmails: true, submitForms: true, peoplePerCompany: 1, autoApply: true };
+  const ap = { enabled: true, sendEmails: true, autoSubmit: true, peoplePerCompany: 1, autoApply: true };
   const many = Array.from({ length: 150 }, (_, i) => row(String(4400000000 + i)));
   it('is 100 at most, or less when the user says so', () => {
     expect(pickAutoMatches(many, [], { autopilot: ap })).toHaveLength(MAX_PER_DAY);
@@ -131,7 +131,7 @@ describe('hiring posts on a LinkedIn page the user opened', () => {
 describe('Autopilot on a hiring post', () => {
   const run = async (email?: string) => {
     vi.stubGlobal('fetch', async (u: string) => (String(u).includes('dns.google') ? new Response(JSON.stringify({ Status: 0, Answer: [{ data: '1 aspmx.l.google.com.' }] })) : new Response('', { status: 404 })));
-    await patchSettings({ autopilot: { enabled: true, sendEmails: true, submitForms: true, peoplePerCompany: 3 } });
+    await patchSettings({ autopilot: { enabled: true, sendEmails: true, autoSubmit: true, peoplePerCompany: 3 } });
     const url = 'https://www.linkedin.com/feed/update/urn:li:activity:7001/';
     const [id] = [(await enqueue([{ url, title: 'AI Intern', company: 'Nimbus AI' }]), (await db.autopilot.toArray())[0].id)];
     await db.jobs.put({ id, url, title: 'AI Intern', company: 'Nimbus AI', location: 'Remote', description: 'We are hiring an AI Intern to fine-tune LLMs for support tickets. '.repeat(3), analyzedAt: 0, poster: { name: 'Priya Sharma', role: 'Co-founder', profileUrl: 'https://www.linkedin.com/in/priya-s/', email } });

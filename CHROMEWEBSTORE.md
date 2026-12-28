@@ -1,7 +1,7 @@
 # Chrome Web Store listing
 
 **Name:** Hirivo: Real Jobs, Right People
-**Version:** 4.2.0
+**Version:** 4.3.0
 **Category:** Productivity
 **Language:** English (India), English
 **Privacy policy:** [docs/privacy.md](docs/privacy.md). Publish it at a public URL (GitHub Pages, or the file's GitHub link) and paste that link into the dashboard.
@@ -11,7 +11,7 @@ Finds internships and jobs near you on LinkedIn, Naukri and more, emails the rig
 
 ## Detailed description
 
-Hirivo is a job and internship automator for students and job seekers. Say once what you want, and Hirivo finds the freshest matches across LinkedIn, Naukri, Indeed, Internshala, Unstop and startup boards, filters out listings that look fake, finds the founders and hiring people, writes to them from the job description and your resume, prepares LinkedIn notes for you to send, and fills the application. It never invents anything about you and never acts on LinkedIn for you. You press Send and Submit yourself, unless you turn on Automation.
+Hirivo is a job and internship automator for students and job seekers. Say once what you want, and Hirivo finds the freshest matches across LinkedIn, Naukri, Indeed, Internshala, Unstop and startup boards, filters out listings that look fake, finds the founders and hiring people, writes to them from the job description and your resume, prepares LinkedIn notes for you to send, and fills the application. It never invents anything about you and never acts on LinkedIn for you. Nothing is submitted until you say yes.
 
 **Start with your resume.** Upload a PDF, Word or text resume. Hirivo fills your profile, keeps only facts it can trace back to the file, and suggests the roles you fit.
 
@@ -26,7 +26,7 @@ Hirivo is a job and internship automator for students and job seekers. Say once 
 
 **Write like a person.** Hirivo drafts a short email, a LinkedIn note and a referral ask. Every claim must point to a line on your resume, and lines it can't back up are flagged before you send. The opening line uses something real and recent from the company, with a link. Robotic phrases ("kindly do the needful", "I hope this finds you well") are caught. A reply meter shows which simple checks the draft fails, such as too long or more than one ask.
 
-**Fill the whole application.** On Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday and other application forms, Fill with Hirivo goes through every step and answers every question it honestly can: contact details, current role, education, notice period, salary, languages, work authorization, dropdowns, radio buttons and Yes/No questions. Open questions like "Why do you want to work here?" get answers written from your resume, in your voice. It attaches your resume, leaves agreements and diversity questions to you (you can let it accept two routine boxes: a privacy notice, and "my answers are true"), remembers what you answer so each question is asked once, lists anything it couldn't answer, and never presses Submit. Hirivo also tailors your resume to each job by reordering and rewording what is already there, never by adding claims.
+**Fill the whole application.** On Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday and other application forms, Fill with Hirivo goes through every step and answers every question it honestly can: contact details, current role, education, notice period, salary, languages, work authorization, dropdowns, radio buttons and Yes/No questions. Open questions like "Why do you want to work here?" get answers written from your resume, in your voice. It attaches your resume, leaves agreements and diversity questions to you (you can let it accept two routine boxes: a privacy notice, and "my answers are true"), remembers what you answer so each question is asked once, lists anything it couldn't answer, and submits only when you say so. Hirivo also tailors your resume to each job by reordering and rewording what is already there, never by adding claims.
 
 **Reach the people who hire.** Hirivo writes to the person named in the posting, founders, the hiring manager, recruiters and people you already know there, up to five per company, each with their own short email. If none of them has an address, it uses the hiring inbox. Sentences your resume does not back are cut before you see them.
 
@@ -34,7 +34,7 @@ Hirivo is a job and internship automator for students and job seekers. Say once 
 
 **Use the people you know.** Upload the connections file LinkedIn lets you download, and Hirivo shows which of them are founders, HR or managers, or work where there is an opening you want. For each person it says what the job needs, picks the parts of your resume that answer it, and writes the message. Send it yourself on LinkedIn or from your own Gmail.
 
-**Automation, if you choose.** Press Start on Home and Hirivo works through your matches: it checks the job is real and safe, finds the hiring people, emails verified addresses from your own Gmail with your resume attached, prepares LinkedIn notes for you, and fills and submits the application on the company's own form. You set the daily limits (up to 100 companies), the minimum score, and which of these steps it may do. It takes at most two roles per company a week, skips listings that look fake, never emails a guessed address, and stops to ask you when a form needs a consent tick, a CAPTCHA or an answer only you can give.
+**Automation, if you choose.** Press Start on Home and Hirivo works through your matches: it checks the job is real and safe, finds the hiring people, emails verified addresses from your own Gmail with your resume attached, prepares LinkedIn notes for you, and fills in the application on the company's own form, in a tab you can watch. Then it asks: submit, or not? You set the daily limits (up to 100 companies), the minimum score, and which of these steps it may do. It takes at most two roles per company a week, skips listings that look fake, never emails a guessed address, and stops to ask you when a form needs a consent tick, a CAPTCHA or an answer only you can give.
 
 **Safe for your LinkedIn account.** Hirivo never uses your LinkedIn session for searching: it reads LinkedIn's public job listings, the ones anyone sees without signing in. On LinkedIn pages it reads only what you are viewing when you ask it to, and it never clicks, connects, messages or applies there.
 
@@ -70,7 +70,7 @@ Help a job seeker decide which jobs are worth applying to and reach the right pe
 | Host: `rdap.org`, `dns.google` | Domain age and mail-server checks for company legitimacy and Scam Shield. |
 | Host: `boards-api.greenhouse.io`, `api.lever.co`, `api.ashbyhq.com` | Reads public job-board feeds to confirm a role is live, read its posting date and follow companies. |
 | Host: `*.linkedin.com`, `*.naukri.com`, `*.indeed.com`, `*.wellfound.com`, `*.instahyre.com`, `*.cutshort.io`, `*.foundit.in` | Reads the job or the visible search results when the user presses Analyze or Save jobs. The saved search also reads public job listings: LinkedIn's logged-out job search (never with the user's LinkedIn session), and Naukri and Indeed results pages opened in a background tab and closed after reading. Nothing is clicked or posted on these sites. |
-| Host: `*.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`, `apply.workable.com` | Reads job pages on Analyze, and fills application forms with the user's details and resume. The user submits, unless they turned on Automation. |
+| Host: `*.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`, `apply.workable.com` | Reads job pages on Analyze, and fills application forms with the user's details and resume. Submitted only when the user says yes, unless they chose otherwise in Settings. |
 | Host: `www.ycombinator.com` | For YC companies, reads the company's public YC page for its founders' names, titles and the LinkedIn links they published, so the user can write to them. |
 | Host: `internshala.com`, `unstop.com` | The saved search reads public internship and job listings on Internshala and Unstop, filtered to the user's roles, city and dates. Each listing links back to its source. |
 | Host: `jobs.accel.com`, `careers.antler.co`, `jobs.generalcatalyst.com`, `jobs.techstars.com`, `jobs.omnivore.vc`, `jobs.8vc.com`, `jobs.menlovc.com`, `talent.seedcamp.com`, `careers.speedinvest.com`, `jobs.earlybird.com`, `jobs.pointnine.com`, `jobs.kindredcapital.vc`, `jobs.byfounders.vc`, `jobs.blackbird.vc`, `jobs.airtree.vc`, `jobs.hub71.com`, `jobs.primary.vc`, `jobs.alleycorp.com`, `jobs.eniac.vc`, `jobs.underscore.vc`, `jobs.madrona.com`, `jobs.ascend.vc` | The saved search reads the public job boards where investors list openings at the startups they backed, filtered to internships, at most every 6 hours. |

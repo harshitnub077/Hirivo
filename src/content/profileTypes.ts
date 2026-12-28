@@ -5,7 +5,18 @@
 export interface SavedAnswer {
   label: string;
   value: string | string[];
+  /** The user changed what Hirivo had filled in: from now on theirs comes first. */
+  corrected?: boolean;
+  /** The profile detail it answers, to fill in there too while it is empty. */
+  field?: ProfileField;
+  /** Written for one company only: never reused, but it shows how this person writes. */
+  example?: string;
 }
+
+/** Profile details that can be learned from a form. Names of settings. */
+export type ProfileField =
+  | 'userPhone' | 'preferredLocation' | 'linkedinUrl' | 'githubUrl' | 'portfolioUrl' | 'currentCompany' | 'currentTitle' | 'userCollege' | 'major' | 'graduationYear' | 'cgpa'
+  | 'tenthPercent' | 'twelfthPercent' | 'noticePeriod' | 'currentCtc' | 'expectedCtc' | 'expectedStipend' | 'earliestStart' | 'postalCode' | 'address';
 
 /** What the content script may fill from the user's saved profile. Empty string = not saved. */
 export interface FillProfile {
@@ -38,6 +49,8 @@ export interface FillProfile {
   resumeText: string;
   // Derived or saved details that Indian and campus forms ask for. '' = unknown.
   city: string;
+  cityNames: string[]; // the city and its other names: Bengaluru, Bangalore
+  phoneLocal: string; // the number without the country code
   state: string;
   postalCode: string;
   address: string;

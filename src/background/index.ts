@@ -1,10 +1,10 @@
 // Background service worker (MV3). It holds no state between wake-ups: everything lives in IndexedDB.
-import { db } from '../db';
+import { type AutopilotJob, db } from '../db';
 import { getSettings } from '../db/settings';
 import { buildFillProfile, sourceForUrl, fillJobContext, jobForPage } from '../services/formAutofill';
 import { answerFormQuestions, coverLetterFile } from '../services/formAnswers';
 import { rememberAnswers, resumeAnswered, savedAnswers } from '../services/answerMemory';
-import { jobIdOf, logStep, mayAct, nextQueued, pauseAll } from '../services/autopilot/queue';
+import { asksOf, READY, jobIdOf, logStep, mayAct, nextQueued, pauseAll } from '../services/autopilot/queue';
 import { canApplyAt, portalOf } from '../services/autopilot/hosts';
 import { matchesTargets, refreshAll } from '../services/watchlist';
 import { dueFollowupStage } from '../services/outreach';
@@ -41,6 +41,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.runtime.onStartup.addListener(async () => {
   await ensureAlarms();
+  await db.autopilot.filter((j) => j.tabId !== undefined || j.watchTab !== undefined).modify({ tabId: undefined, watchTab: undefined }); // tab numbers start over
   // Automation picks up where it left off, and looks for what was posted while Chrome was closed.
   const settings = await getSettings();
   if (!settings.autopilot?.enabled) return;
@@ -256,10 +257,11 @@ async function markApplied(pageUrl: string, tabId?: number) {
   if (tabId !== undefined && (await workTabs())[tabId]) return; // Automation's own; it keeps its own record
   // One Hirivo filled and the user sent themselves: it must never be sent again.
   const page = jobIdOf(pageUrl);
-  const open = await db.autopilot.where('status').anyOf('needs-you', 'queued').toArray();
+  const open = await db.autopilot.where('status').anyOf('needs-you', 'queued', 'skipped').toArray();
   const mine = open.find((j) => tabId !== undefined && (j.tabId === tabId || j.watchTab === tabId)) || open.find((j) => j.id === page || (j.formUrl && jobIdOf(j.formUrl) === page));
   if (mine) {
-    await logStep(mine.id, 'You submitted it.', 'ok', { status: 'done', applied: true, needs: undefined, asks: undefined, stage: undefined });
+    await logStep(mine.id, 'You submitted it.', 'ok', { status: 'done', applied: true, ready: undefined, declined: undefined, tabId: undefined, needs: undefined, asks: undefined, stage: undefined });
+    void startAutopilot(); // there is room for the next one
     for (const d of await db.discovered.toArray()) if (d.status !== 'applied' && [mine.id, page].includes(jobIdOf(d.url))) await db.discovered.update(d.id, { status: 'applied', appliedAt: Date.now() });
     return;
   }
@@ -439,10 +441,59 @@ async function workOn(tabId?: number) {
   const jobId = tabId === undefined ? undefined : (await workTabs())[tabId];
   const job = jobId ? await db.autopilot.get(jobId) : undefined;
   if (!job) return {};
-  const submits = (await getSettings()).autopilot?.submitForms !== false && job.status !== 'needs-you';
+  const submits = (await getSettings())?.autopilot?.autoSubmit === true && job.status !== 'needs-you';
   const next = job.status === 'done' ? await nextQueued() : undefined;
   return { work: { submits, next: next && { company: next.company, startsAt: next.startsAt }, title: job.title, company: job.company, status: job.status, stage: job.stage, steps: job.steps.slice(-12).map(({ text, tone }) => ({ text, tone })), emailed: job.emailed.length } };
 }
+
+/** The user's no, on the card: nothing more is done for this job. */
+async function decline(url: string, tabId?: number) {
+  const page = jobIdOf(url);
+  const rows = await db.autopilot.toArray();
+  const job = rows.find((j) => tabId !== undefined && (j.tabId === tabId || j.watchTab === tabId)) || rows.find((j) => j.id === page || (j.formUrl && jobIdOf(j.formUrl) === page));
+  if (!job || job.applied) return;
+  await logStep(job.id, 'You chose not to submit this one.', 'neutral', { status: 'skipped', declined: true, ready: undefined, tabId: undefined, needs: undefined, asks: undefined, stage: undefined });
+  await startAutopilot();
+}
+
+// The tab a filled form was in is gone: the Tracker fills it in again when the user wants it.
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  if (await db.autopilot.filter((j) => j.tabId === tabId).modify({ tabId: undefined })) await startAutopilot();
+});
+
+// ---------- jobs whose form only the portal knows ----------
+// Hirivo opens the posting and does nothing there. When the user presses Apply on it and that opens
+// the company's own site, Hirivo carries on in that new tab.
+
+interface Handoff {
+  tabId: number; // the posting
+  jobId: string;
+  at: number;
+}
+const HANDOFF_MS = 15 * 60_000;
+
+async function openPortal(job: AutopilotJob) {
+  const tab = await chrome.tabs.create({ url: job.url, active: true });
+  await chrome.storage.session.set({ handoff: { tabId: tab.id!, jobId: job.id, at: Date.now() } satisfies Handoff });
+}
+
+chrome.tabs.onCreated.addListener(async (tab) => {
+  const handoff = (await chrome.storage.session.get('handoff')).handoff as Handoff | undefined;
+  if (!handoff || tab.id === undefined || tab.openerTabId !== handoff.tabId || Date.now() - handoff.at > HANDOFF_MS) return;
+  const anySite = await chrome.permissions.contains({ origins: ['https://*/*'] });
+  // It usually passes through a redirect or two first.
+  for (let i = 0; i < 20; i++) {
+    await sleep(500);
+    const now = await tabNow(tab.id);
+    if (!now) return;
+    if (now.status !== 'complete' || !now.url || !canApplyAt(now.url, anySite)) continue;
+    const job = await db.autopilot.get(handoff.jobId);
+    if (!job || job.applied) return;
+    await chrome.storage.session.remove('handoff');
+    await logStep(job.id, `You opened ${job.company}’s own form, so Hirivo is filling it in.`, 'ok', { formUrl: now.url, watchTab: tab.id, tabId: undefined });
+    return finishForm(job.id);
+  }
+});
 
 /** Finishing by hand: the form again, filled as far as Hirivo can, in front, with Submit left to the user. */
 async function finishForm(jobId: string) {
@@ -451,13 +502,10 @@ async function finishForm(jobId: string) {
   const kept = job.tabId !== undefined ? await bringForward(job.tabId) : undefined;
   if (kept) return;
   const url = job.formUrl || job.url;
-  if (!canApplyAt(url, await chrome.permissions.contains({ origins: ['https://*/*'] }))) {
-    await chrome.tabs.create({ url, active: true });
-    return;
-  }
+  if (!canApplyAt(url, await chrome.permissions.contains({ origins: ['https://*/*'] }))) return openPortal(job);
   const r = await applyInTab(url, false, true, jobId, true);
   const required = r.left.filter((l) => l.required);
-  await db.autopilot.update(jobId, { tabId: r.tabId, watchTab: undefined, progress: undefined, needs: r.status === 'ready' ? 'Press Submit' : r.needs || job.needs, asks: required.filter((l) => l.once).map((l) => ({ label: l.label, kind: l.kind || 'text', options: l.options || [] })), updatedAt: Date.now() });
+  await db.autopilot.update(jobId, { tabId: r.tabId, watchTab: undefined, progress: undefined, ready: r.status === 'ready', needs: r.status === 'ready' ? READY : r.needs || job.needs, asks: asksOf(required), updatedAt: Date.now() });
 }
 
 /**
@@ -502,7 +550,8 @@ async function applyInTab(url: string, submit: boolean, keepTab = true, jobId?: 
   }
   if (report.status === 'paused') return { ...report, tabId };
   const looking = Boolean(jobId && (await tabNow(tabId))?.active);
-  if (!keepTab && !looking) {
+  // A filled form waits in its tab for the user's yes or no.
+  if (!keepTab && !looking && report.status !== 'ready') {
     await releaseWorkTab(tabId, false);
     return { ...report, tabId: undefined };
   }
@@ -539,7 +588,7 @@ const ownPage = (sender: chrome.runtime.MessageSender) => sender.id === chrome.r
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // Sending mail, opening tabs and starting searches are for Hirivo's own pages. A form page only
   // ever gets answers for itself.
-  if (/^(AP_START|AP_READ_PAGE|AP_APPLY|AP_OPEN|AP_CLOSE|AP_WATCH|AP_FINISH|AP_PAUSED|AP_SEND|AP_NOTIFY|SEARCH_START|SEARCH_DONE|TAB_SCRAPE)$/.test(request?.action) && !ownPage(sender)) return false;
+  if (/^(AP_START|AP_READ_PAGE|AP_APPLY|AP_OPEN|AP_CLOSE|AP_WATCH|AP_FINISH|AP_PORTAL|AP_PAUSED|AP_SEND|AP_NOTIFY|SEARCH_START|SEARCH_DONE|TAB_SCRAPE)$/.test(request?.action) && !ownPage(sender)) return false;
   if (request.action === 'STILL_FILLING') return false;
   if (request.action === 'AP_PRESSING') {
     const tabId = sender.tab?.id;
@@ -569,6 +618,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'AP_PAUSE') {
     // The Pause button on the card: the same as the one on Home.
     pauseAll().then(() => sendResponse({}), () => sendResponse({}));
+    return true;
+  }
+  if (request.action === 'AP_DECLINE') {
+    decline(String(request.url || ''), sender.tab?.id).then(() => sendResponse({}), () => sendResponse({}));
     return true;
   }
   if (request.action === 'REMEMBER_ANSWERS') {
@@ -634,6 +687,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       })()
     );
   if (request.action === 'AP_WATCH') return reply(bringForward(Number(request.tabId)));
+  if (request.action === 'AP_PORTAL')
+    return reply(
+      (async () => {
+        const job = await db.autopilot.get(String(request.jobId));
+        if (!job || !(await mayComeForward())) return { opened: false };
+        await openPortal(job);
+        await setFollowing(false);
+        return { opened: true };
+      })()
+    );
   if (request.action === 'AP_FINISH') return reply(finishForm(String(request.jobId)));
   if (request.action === 'AP_PAUSED')
     return reply(workTabs().then((tabs) => Promise.all(Object.keys(tabs).map((id) => chrome.tabs.sendMessage(Number(id), { action: 'PAUSE_FILL' }, { frameId: 0 }).catch(() => undefined)))));

@@ -16,7 +16,7 @@ export async function seedDemo() {
     targetRoles: ['ai', 'machine learning', 'ml', 'llm'],
     chosenRoles: ['AI Intern', 'Machine Learning Intern', 'Generative AI Intern'],
     search: { jobType: location.search.includes('internonly') ? 'internship' : 'both', workModes: ['remote'], experience: 'fresher', city: '', scope: 'india', radiusKm: 25, postedWithinDays: 7 },
-    autopilot: { enabled: location.search.includes('on'), sendEmails: true, submitForms: true, peoplePerCompany: 2, autoApply: true, dailyLimit: 40 },
+    autopilot: { enabled: location.search.includes('on'), sendEmails: true, peoplePerCompany: 2, autoApply: true, dailyLimit: 40 },
     suggestedRoles: [{ title: 'Frontend Engineer', keywords: ['frontend', 'react'], level: 'entry', why: 'React performance work.' }],
     skills: ['Python', 'PyTorch', 'React', 'TypeScript', 'SQL'],
     userCollege: 'Riverside Institute of Technology',
@@ -126,6 +126,7 @@ export async function seedDemo() {
   const auto = (id: string, company: string, title: string, status: 'needs-you' | 'working' | 'done', min: number, over: object = {}) => ({ id, url: `https://example.com/${id}`, title, company, status, steps: [step(min + 2, `Read “${title}” at ${company}.`), step(min + 1, 'No scam signs. Fit 78%.')], emailed: [], createdAt: now - min * 60_000, updatedAt: now - min * 60_000, ...over });
   await db.autopilot.bulkPut([
     auto('demo-1', 'Paperkite', 'AI Intern', 'needs-you', 14, { needs: 'Tick the consent box, then press Submit', asks: [{ label: 'How many hours a week can you work during term?', kind: 'text', options: [] }, { label: 'Do you have your own laptop?', kind: 'radio', options: ['Yes', 'No'] }] }),
+    auto('demo-ready', 'Lumen Studio', 'Applied AI Intern', 'needs-you', 3, { needs: 'Ready to submit', ready: true }),
     auto('demo-3', 'Northlake Labs', 'Machine Learning Intern', 'needs-you', 25, { needs: 'Answer 1 required question, then press Submit', asksOnly: true, asks: [{ label: 'How many hours a week can you work during term?', kind: 'text', options: [] }] }),
     auto('linkedin:4400000006', 'Harbor AI', 'LLM Engineering Intern', 'done', 60, { applied: true, emailed: ['maya@harbor.example'] }),
     ...(location.search.includes('on') ? [auto('demo-2', 'Finch', 'ML Intern', 'working', 1, { stage: 'Filling in the application', watchTab: 1, progress: { done: 7, total: 14, now: 'Why do you want to work on this?' } })] : []),

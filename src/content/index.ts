@@ -5,8 +5,8 @@
 // Job-page reading lives in extractJob.ts and runs only when the user clicks Analyze.
 
 import { base64ToFile, SUCCESS_TEXT } from './formFill';
-import { countryOf } from './formEngine';
-import { answersToRemember, applyThrough, emptyReport, fillPage, readJobPage, writeAnswers, type FillInput, type Outcome, type Report } from './fillRun';
+import { belongsTo, countryOf, findNextButton, findSubmitButton } from './formEngine';
+import { answersNow, answersToRemember, applyThrough, emptyReport, fillPage, readJobPage, writeAnswers, type FillInput, type Outcome, type Report } from './fillRun';
 import { cardShown, drawCard, type CardActions, type CardState, type Work } from './card';
 import { clearRing, makeShow, onScreen, pointTo } from './show';
 import type { AskResponse, FillJobContext, FillProfile } from './profileTypes';
@@ -32,10 +32,12 @@ const actions: CardActions = {
     send({ action: 'AP_PAUSE' });
     draw({ sendingIn: undefined, ...(running ? {} : { outcome: 'paused' as const }) });
   },
+  submit: () => approve(),
+  decline: () => decline(),
   closed: () => void (closed = true),
 };
 function draw(patch: Partial<CardState> = {}) {
-  state = { ...state, ...patch };
+  state = { ...state, ...patch, goes: !findSubmitButton() && findNextButton() ? 'on' : 'out' };
   if (!closed) drawCard(state, actions);
 }
 
@@ -126,27 +128,69 @@ const fillThisPage = (withAi: boolean) => {
   });
 };
 
-// ---------- remembering the user's own answers ----------
+// ---------- learning from the user ----------
 
-let watching: { report: Report; company: string } | null = null;
+/** Every field the user themselves clicked or typed in on this page. */
+const touched = new Set<Element>();
+let learning: { report: Report; company: string; before: Map<string, string | string[] | undefined> } | null = null;
 let sentAnswers = '';
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-function rememberFrom(report: Report, company: string) {
-  if (!watching) {
-    const later = (e: Event) => {
-      if (!e.isTrusted) return; // only what the user did, never Hirivo's own filling
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => {
-        const answers = watching && !running ? answersToRemember(watching.report, watching.company) : [];
-        const now = JSON.stringify(answers);
-        if (!answers.length || now === sentAnswers) return;
-        sentAnswers = now;
-        send({ action: 'REMEMBER_ANSWERS', answers });
-      }, 700);
-    };
-    for (const type of ['change', 'focusout', 'click']) document.addEventListener(type, later, true);
-  }
-  watching = { report, company };
+
+/** Hirivo is done with the page: what changes from here on is the user's own. */
+const rememberFrom = (report: Report, company: string) => void (learning = { report, company, before: answersNow() });
+
+function learn() {
+  clearTimeout(saveTimer);
+  if (running || !touched.size || !hasApplicationForm()) return;
+  learning ??= { report: emptyReport(), company: readJobPage().company, before: new Map() };
+  const answers = answersToRemember(learning.report, learning.company, (q) => [...touched].some((t) => t.isConnected && belongsTo(q, t)), learning.before);
+  const now = JSON.stringify(answers);
+  if (!answers.length || now === sentAnswers) return;
+  sentAnswers = now;
+  send({ action: 'REMEMBER_ANSWERS', answers });
+}
+
+/** Only what the user did, never Hirivo's own filling. */
+function onUser(e: Event) {
+  const target = e.composedPath()[0];
+  if (!e.isTrusted || !(target instanceof Element) || target.closest('#hirivo-fill-report')) return;
+  if (e.type !== 'focusout') touched.add(target);
+  // The page may be gone a moment after Submit is pressed.
+  if (e.type === 'click' && findSubmitButton()?.contains(target)) return learn();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(learn, 700);
+}
+
+// ---------- the user's yes or no ----------
+
+/** "Submit application" on the card: the form goes out exactly as it is on the page. */
+function approve() {
+  if (running) return;
+  learn();
+  closed = stopped = false;
+  void watched(async () => {
+    const input = lastInput ?? (await prepare());
+    if (!input) return;
+    const report = lastReport ?? emptyReport();
+    draw({ sending: true });
+    try {
+      const helpers = { ...input.helpers, show: undefined, beforeSubmit: undefined };
+      const result = await applyThrough({ ...input, helpers }, { submit: true, approved: true, presses: 2, report });
+      draw({ report, sending: false, outcome: result.status === 'follow' ? 'needs-you' : result.status, needs: result.needs });
+      if (result.status === 'submitted') {
+        reported = true;
+        send({ action: 'APPLICATION_SUBMITTED', url: location.href, title: document.title });
+      } else rememberFrom(report, input.job.company);
+    } finally {
+      draw({ sending: false });
+    }
+  });
+}
+
+function decline() {
+  send({ action: 'AP_DECLINE', url: location.href });
+  clearRing();
+  draw({ outcome: 'declined' });
 }
 
 // ---------- page wiring ----------
@@ -259,6 +303,7 @@ async function automaticFill(submit: boolean, presses: number): Promise<Outcome>
   const awake = setInterval(() => send({ action: 'STILL_FILLING' }), 20_000);
   try {
     let yours: Report['pendingAi'][number] | undefined;
+    let readFirst: typeof yours;
     const out = await watched(async () => {
       const input = await prepare();
       if (!input) return undefined;
@@ -268,9 +313,11 @@ async function automaticFill(submit: boolean, presses: number): Promise<Outcome>
       if (result.status !== 'follow') draw({ report, outcome: result.status, needs: result.needs });
       if (result.status !== 'submitted') rememberFrom(report, input.job.company);
       if (result.status === 'needs-you') yours = [...report.left.map((i) => i.q), ...report.pendingAi].find((q) => q.required);
+      if (result.status === 'ready') readFirst = report.ai[0]?.q;
       return result;
     });
     if (yours) void pointTo(yours);
+    else if (readFirst) void pointTo(readFirst, 'Read this before you submit');
     return out || { status: 'failed', filled: 0, written: 0, left: [], error: 'Hirivo has no profile to fill with yet' };
   } finally {
     clearInterval(awake);
@@ -284,6 +331,7 @@ if (!already.__hirivoFiller) {
   observer.observe(document.documentElement, { childList: true, subtree: true });
   tick();
   if (window === window.top) followWork();
+  for (const type of ['pointerdown', 'keydown', 'change', 'click', 'focusout']) document.addEventListener(type, onUser, true);
   // Someone typing here is finishing the form themselves: nothing may take the screen from them.
   for (const type of ['keydown', 'pointerdown']) document.addEventListener(type, (e) => e.isTrusted && (typedAt = Date.now()), { capture: true, passive: true });
   chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {

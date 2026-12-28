@@ -20,7 +20,9 @@ export interface CardState {
   work?: Work; // only on a tab Automation is working in
   filling?: boolean;
   sendingIn?: number; // seconds until Submit is pressed
-  outcome?: 'submitted' | 'paused' | 'needs-you' | 'ready' | 'failed';
+  sending?: boolean; // the user said yes, and it is going out
+  outcome?: 'submitted' | 'paused' | 'needs-you' | 'ready' | 'failed' | 'declined';
+  goes?: 'out' | 'on'; // whether the form's own button submits it or leads to another step
   needs?: string;
 }
 
@@ -28,6 +30,8 @@ export interface CardActions {
   write(): void;
   again(): void;
   pause(): void;
+  submit(): void;
+  decline(): void;
   closed(): void;
 }
 
@@ -79,6 +83,8 @@ ul.items { list-style: none; margin: 0; padding: 0; }
 .btn { border: 1px solid #3a3b43; border-radius: 8px; padding: 8px 12px; background: none; color: #ededef; font: 600 13px/1.2 Inter, system-ui, sans-serif; cursor: pointer; }
 .btn:hover { background: #1b1c20; }
 .btn.primary { background: #4bc994; border-color: #4bc994; color: #04140c; }
+.row { display: flex; gap: 8px; }
+.row .primary { flex: 1; }
 .btn[disabled] { opacity: .6; cursor: default; }
 .link { align-self: flex-start; background: none; border: 0; padding: 0; color: #a0a1a9; font: 12px Inter, system-ui, sans-serif; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 `;
@@ -109,20 +115,19 @@ export function closeCard() {
 
 type StepState = 'done' | 'now' | 'todo' | 'stop';
 
-/** The five things that happen to every application, and which one it is at. */
-function stepsOf({ report, work, filling, sendingIn, outcome, needs }: CardState): { name: string; state: StepState; note?: string }[] {
+/** The four things that happen to every application, and which one it is at. */
+function stepsOf({ report, work, filling, sendingIn, sending, outcome, needs }: CardState): { name: string; state: StepState; note?: string }[] {
   const stage = work?.stage || '';
-  const at = outcome === 'submitted' || work?.status === 'done' ? 5 : outcome === 'ready' ? 4 : outcome && (report || outcome !== 'paused') ? 3 : sendingIn !== undefined ? 4 : filling || /^filling/i.test(stage) ? 3 : /research|email|writ/i.test(stage) ? 2 : /check/i.test(stage) ? 1 : 0;
+  const at = outcome === 'submitted' || work?.status === 'done' ? 4 : sending || outcome === 'ready' || outcome === 'declined' ? 3 : outcome && (report || outcome !== 'paused') ? 2 : sendingIn !== undefined ? 3 : filling || /^filling/i.test(stage) ? 2 : /check|people|email/i.test(stage) ? 1 : 0;
   const said = (re: RegExp) => [...(work?.steps || [])].reverse().find((s) => re.test(s.text))?.text;
-  const stopped = Boolean(outcome && outcome !== 'submitted');
+  const stopped = Boolean(!sending && outcome && outcome !== 'submitted');
   const state = (i: number): StepState => (at > i ? 'done' : at === i ? (stopped ? 'stop' : 'now') : 'todo');
   const done = report ? report.profile.length + report.ai.length : 0;
   return [
     { name: 'Read the job', state: state(0) },
     { name: 'Check the company', state: state(1), note: at > 1 ? said(/^Company (site|website)/) : undefined },
-    { name: work?.emailed ? `Wrote to ${work.emailed} ${work.emailed === 1 ? 'person' : 'people'}` : 'Write to hiring people', state: state(2), note: at === 2 ? (stopped ? 'Paused.' : `${stage}…`) : work?.emailed ? undefined : at > 2 ? said(/^(No founder|Emails skipped|Prepared)/)?.split('. ')[0] : undefined },
-    { name: 'Fill in the application', state: state(3), note: at === 3 && outcome ? (outcome === 'paused' ? 'Paused.' : needs) : at === 3 ? report?.status || (report?.now ? `Now: ${report.now.length > 80 ? `${report.now.slice(0, 78)}…` : report.now}` : 'Reading the form…') : at > 3 && done ? `${done} answers` : undefined },
-    { name: at === 5 ? 'Submitted' : work?.submits ? 'Submit' : 'Submit (you press it)', state: state(4), note: sendingIn !== undefined ? `Sending in ${sendingIn}…` : outcome === 'ready' ? 'Everything is filled. Read it, then press Submit.' : undefined },
+    { name: 'Fill in the application', state: state(2), note: at === 2 && outcome ? (outcome === 'paused' ? 'Paused.' : needs) : at === 2 ? report?.status || (report?.now ? `Now: ${report.now.length > 80 ? `${report.now.slice(0, 78)}…` : report.now}` : 'Reading the form…') : at > 2 && done ? `${done} answers` : undefined },
+    { name: at === 4 ? 'Submitted' : work?.submits ? 'Submit' : 'Submit, when you say so', state: state(3), note: sending ? 'Sending…' : sendingIn !== undefined ? `Sending in ${sendingIn}…` : outcome === 'declined' ? 'You chose not to.' : outcome === 'ready' ? 'Waiting for you.' : undefined },
   ];
 }
 
@@ -209,13 +214,13 @@ export function drawCard(state: CardState, actions: CardActions) {
     body.append(job, ol);
   } else if (filling || report?.status) body.append(el('p', 'status', report?.status || (report?.now ? `Filling: ${report.now}` : 'Reading the form…')));
   if (report?.error) body.append(el('p', 'err', report.error));
-  if (report && !busy && outcome !== 'submitted') {
+  if (report && !busy && outcome !== 'submitted' && outcome !== 'declined') {
     section(body, 'Left for you', '#f37868', [
       ...report.left,
+      ...(outcome ? report.pendingAi.map((q) => ({ q, note: q.required ? 'Needs an answer' : 'Optional' })) : []),
       ...(report.resume === 'missing' ? [{ q: { label: 'Resume' } as Item['q'], note: 'Upload your resume in Hirivo to attach it here.' }] : []),
       ...(report.coverLetter === 'missing' ? [{ q: { label: 'Cover letter file' } as Item['q'], note: 'Write one in Hirivo, on the job’s Answers tab.' }] : []),
     ]);
-    if (report.left.length) body.append(el('p', 'why', 'Hirivo remembers what you type here and uses it when another form asks the same.'));
     section(body, 'Written from your resume: read these', '#efb44f', report.ai);
     section(body, 'Filled from your profile', '#4bc994', report.profile, true);
   }
@@ -228,6 +233,17 @@ export function drawCard(state: CardState, actions: CardActions) {
   } else if (outcome === 'submitted' || work?.status === 'done') {
     const wait = work?.next?.startsAt ? Math.max(0, Math.ceil((work.next.startsAt - Date.now()) / 60_000)) : 0;
     foot.append(el('p', '', work?.next ? `Next: ${work.next.company}${wait ? `, in about ${wait} ${wait === 1 ? 'minute' : 'minutes'}` : ''}. It opens in this tab.` : 'Sent. It is saved in Hirivo → Tracker.'));
+  } else if (outcome === 'declined') {
+    foot.append(el('p', '', 'Not submitted. Hirivo won’t apply to this one.'), button('link', 'Submit it after all', actions.submit));
+  } else if (!busy && (outcome === 'ready' || outcome === 'needs-you') && report) {
+    const on = state.goes === 'on';
+    const required = report.left.filter((i) => i.q.required).length + report.pendingAi.filter((q) => q.required).length;
+    const p = el('p');
+    p.append(el('b', '', outcome === 'ready' ? (on ? 'This step is filled.' : 'Ready to submit.') : 'Almost ready.'), ` ${outcome === 'ready' ? (report.ai.length ? `Read the ${report.ai.length === 1 ? 'answer' : `${report.ai.length} answers`} written for you and change anything you like. Nothing has been sent.` : 'Check it over. Nothing has been sent.') : `${required ? `Answer what is left on the page, then press ${on ? 'Continue' : 'Submit'} here.` : 'Do that on the page first.'} Hirivo remembers your answers for next time.`}`);
+    const row = el('div', 'row');
+    row.append(button('btn primary', on ? 'Continue' : 'Submit application', actions.submit), button('btn', 'Don’t submit', actions.decline));
+    foot.append(p, row);
+    if (report.pendingAi.length) foot.append(button('link', `Write ${report.pendingAi.length} more ${report.pendingAi.length === 1 ? 'answer' : 'answers'} from my resume`, actions.write));
   } else if (outcome === 'paused') {
     foot.append(el('p', '', 'Paused before anything was submitted. Finish it yourself here, or press Start in Hirivo and it goes on.'));
   } else if (!busy && report) {

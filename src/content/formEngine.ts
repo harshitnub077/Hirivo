@@ -13,7 +13,7 @@
 // - never overwrites anything already filled or chosen.
 // Imported only by the content script, so it must not import from src/services (keeps content.js
 // a single self-contained file).
-import type { FillJobContext, FillProfile, SavedAnswer } from './profileTypes';
+import type { FillJobContext, FillProfile, ProfileField, SavedAnswer } from './profileTypes';
 import { describe as describeField } from './formFill';
 
 export type QuestionKind = 'text' | 'textarea' | 'select' | 'combobox' | 'typeahead' | 'radio' | 'checkboxes' | 'checkbox' | 'yesno' | 'listbox';
@@ -29,6 +29,10 @@ export interface Question {
   hint?: string; // the small print under the question
   answered: boolean;
   els: HTMLElement[];
+  /** For a box that searches for places: what the user's city is called, and where it is. */
+  place?: { names: string[]; within: string[] };
+  /** The profile detail this asks for, so an answer the user types can be kept there too. */
+  field?: ProfileField;
 }
 
 /** What the engine decided for a question. `value` is an option text for choices, text otherwise. */
@@ -176,6 +180,9 @@ function isTypeahead(el: HTMLElement): boolean {
   );
 }
 
+/** Whether a click or keystroke on `t` was meant for this question. */
+export const belongsTo = (q: Question, t: Element) => q.els.some((e) => e === t || e.contains(t) || (q.kind === 'combobox' && Boolean(shellOf(e)?.contains(t))) || (e.id !== '' && t.closest('label')?.getAttribute('for') === e.id) || Boolean(t.closest('label')?.contains(e)));
+
 /** The whole dropdown around its search box, where the chosen value is shown. */
 const shellOf = (el: Element) => el.closest('[class*="select-shell"]') || el.closest('[class*="select__control"]') || el.closest('[class*="container"]');
 
@@ -302,9 +309,11 @@ const AGREE_OPTION = /^(?:yes|i (?:have read|agree|accept|consent|acknowledge|co
 /** Questions whose honest answer depends on the job, so an old answer can't be reused. */
 const JOB_BOUND = /\b(?:sponsor\w*|visa|authori[sz]ed to work|right to work|office|on[- ]?site|hybrid|relocat\w*|commut\w*|referr\w*|cover letter|how did you (?:hear|find)|this (?:role|position|job|company|internship|opportunity|team)|our (?:company|team|mission|product|values)|join us|work (?:here|with us|for us)|why (?:do|are|would) you)\b/i;
 
+/** Never kept, in any form: personal, legal and secret. */
+export const keepable = (label: string) => label.length >= 3 && !SENSITIVE.test(label) && !CONSENT.test(label) && !SECRET.test(label);
 /** Whether an answer the user types to this question can be kept for the next form. */
 export const reusable = (label: string, company = '') =>
-  label.length >= 3 && !SENSITIVE.test(label) && !CONSENT.test(label) && !SECRET.test(label) && !JOB_BOUND.test(label) && !(company.length > 2 && label.toLowerCase().includes(company.toLowerCase()));
+  keepable(label) && !JOB_BOUND.test(label) && !(company.length > 2 && label.toLowerCase().includes(company.toLowerCase()));
 
 const DECLINE_OPTION = /decline|prefer not|choose not|not (?:to )?(?:say|disclose|answer|self[- ]identify)|don'?t wish|do not wish|rather not|not represented|not listed/i;
 
@@ -480,10 +489,61 @@ function heardAnswer(p: FillProfile, ctx: FillContext, q: Question) {
   return choose(q, ...known, ...known.map((k) => k.replace(/\s*\(job board\)$/i, '')), ...HEARD_FALLBACK.slice(0, -1), ...own, 'Company website', 'Careers page', 'Other');
 }
 
+/** A dropdown of phone country codes, whatever it is called: "India (+91)", "+91", "IN +91". */
+const isDialList = (q: Question) => q.options.length > 3 && q.options.slice(0, 40).filter((o) => /\+\s?\d{1,4}\b/.test(o)).length >= Math.min(q.options.length, 40) * 0.7;
+/** The user's own country code in such a list: by country first, because +1 and +44 belong to several. */
+function dialAnswer(p: FillProfile, q: Question): string | undefined {
+  if (!q.options.length) return p.country || p.dialCode;
+  const code = p.dialCode.replace(/\D/g, '');
+  const name = p.country.toLowerCase();
+  const withCode = (o: string) => !!code && new RegExp(`(?:^|\\D)${code}(?!\\d)`).test(o);
+  const named = (o: string) => !!name && norm(o).replace(/[+\d]+/g, '').trim() === name;
+  return q.options.find((o) => named(o) && withCode(o)) || q.options.find(named) || q.options.find(withCode);
+}
+
+/** The number as this box wants it: without +91 when the country code has its own box next to it. */
+function phoneFor(p: FillProfile, q: Question): string {
+  if (!p.phone) return '';
+  const beside = !q.els[0]?.closest('.iti') && besideDialList(q.els[0]);
+  return beside && p.phoneLocal ? p.phoneLocal : p.phone;
+}
+function besideDialList(el: HTMLElement | undefined): boolean {
+  if (!el) return false;
+  const near = Array.from((el.closest('form') || el.getRootNode() as ParentNode).querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, textarea, button, [role="combobox"]')).filter((c) => !hidden(c));
+  const before = near[near.indexOf(el) - 1];
+  if (!before) return false;
+  if (before.tagName === 'SELECT') return Array.from((before as HTMLSelectElement).options).filter((o) => /\+\s?\d/.test(o.text)).length > 3;
+  // A dropdown that shows its choice as text: "+91", "India +91".
+  return /^\D{0,40}\+\s?\d{1,4}\)?$/.test(textOf(before) || textOf(shellOf(before)));
+}
+
+/** The city, in the words a place search understands. */
+function cityAnswer(p: FillProfile, q: Question, inText: string): Answer {
+  if (!p.city) return { leave: 'Which city do you live in? Hirivo keeps your answer for every form.' };
+  if (q.kind === 'text' || q.kind === 'textarea') return inText || p.city;
+  q.place = { names: p.cityNames.length ? p.cityNames : [p.city], within: [p.state, p.country].filter(Boolean) };
+  return p.city;
+}
+
+const SKILL_YEARS = /how many years (?:of )?(?:experience )?(?:do you have )?(?:of |with |in |using )*(.*?)(?: experience)?(?: do you have)?\s*\??$|years? of (.+?) experience/i;
+const GENERAL = /^(?:(?:total|overall|relevant|professional|work|working|industry|full[- ]?time|post[- ]?(?:college|graduation)|prior|paid|experience|have|do|you|your|the|in|of|and|or|years?|this|role|field|similar|a|total) ?)*$/i;
+/** "Years of React experience" is about React. What the resume never mentions is none; the rest is for the resume to say, not the user's total. */
+function skillYears(p: FillProfile, q: Question): Answer {
+  const m = q.label.replace(/\s+/g, ' ').match(SKILL_YEARS);
+  const skill = (m?.[1] || m?.[2] || '').trim();
+  if (!skill || GENERAL.test(skill)) return experienceAnswer(p, q);
+  if (!p.resumeText) return { ask: true };
+  const parts = skill.toLowerCase().split(/[^a-z0-9+#]+|(?<=#)(?=\.)/).filter((w) => w.length > 1 && !/^(?:and|or|js|with|the|in|of|experience)$/.test(w));
+  if (!parts.length || parts.some((w) => p.resumeText.includes(w))) return { ask: true };
+  if (!q.options.length) return '0';
+  return q.options.find((o) => /^\s*(?:none|no\b|0\b|zero)/i.test(o)) || q.options.find((o) => /less than (?:1|one|a)\b|under 1|<\s*1/i.test(o)) || { ask: true };
+}
+
 /** Rules that map a question to the user's saved profile. Order matters: first match wins. */
 const TEXT_KINDS: QuestionKind[] = ['text', 'textarea', 'typeahead', 'combobox'];
 
-const RULES: { test: RegExp; not?: RegExp; kinds?: QuestionKind[]; answer: (p: FillProfile, ctx: FillContext, q: Question) => string | string[] | undefined | { leave: string } }[] = [
+type Answer = string | string[] | undefined | { leave: string } | { ask: true };
+const RULES: { test: RegExp; not?: RegExp; kinds?: QuestionKind[]; field?: ProfileField; answer: (p: FillProfile, ctx: FillContext, q: Question) => Answer }[] = [
   { test: /(?:do not|don['’]?t|without|no|avoid) (?:use |using |the help of )?(?:any )?(?:ai\b|chat ?gpt|llms?\b|generative)|write (?:it|this|your answer) yourself|(?:not|never) (?:be )?(?:written|generated) by (?:an? )?(?:ai|llm)|ai[- ]generated (?:answers|responses|text)/i, answer: () => ({ leave: 'They ask you to write this one yourself, without AI.' }) },
   { test: /pronounc|phonetic/i, answer: () => ({ leave: 'Only you know how to say your name.' }) },
   { test: /\b(citizen|citizenship|permanent resident|nationality|passport)\b/i, answer: () => ({ leave: 'Answer this one yourself.' }) },
@@ -496,6 +556,16 @@ const RULES: { test: RegExp; not?: RegExp; kinds?: QuestionKind[]; answer: (p: F
       return asked && p.country ? yesNo(asked.toLowerCase() === p.country.toLowerCase()) : { leave: 'Hirivo can’t tell whether you live there; answer it yourself.' };
     },
   },
+  {
+    test: /\b(?:which|what) (?:u\.?s\.? )?state\b.*\b(?:live|reside|residence|located|based)|\bstate of residence\b|\bstate\b.*\b(?:united states|u\.s\.?|usa|us)\b/i,
+    not: /authori|sponsor|legal|eligible/i,
+    answer: (p, _c, q) => {
+      const us = /united states|\bu\.?s\.?a?\b/i.test(q.label);
+      if (!us || !p.country || /united states|^usa?$/i.test(p.country)) return choose(q, p.state);
+      if (q.kind === 'text' || q.kind === 'textarea') return `I live in ${[p.city, p.country].filter(Boolean).join(', ')}, outside the United States`;
+      return q.options.find((o) => /outside|not in|international|non[- ]us|n\/a|not applicable/i.test(o)) || { leave: `They ask for a US state and you live in ${p.country}. Check that this job takes people from there.` };
+    },
+  },
   { test: OFFICE, answer: (p, ctx, q) => officeAnswer(ctx, q) },
   { test: /accommodat\w*|adjustments?\b/i, answer: () => ({ leave: 'Your call: only you know what you need here.' }) },
   { test: /\b(?:employment|non[- ]?compete|non[- ]?solicit\w*|post[- ]employment) (?:agreements?|restrictions?|obligations?)\b|\bbound by\b/i, answer: () => ({ leave: 'Only you know your contract terms.' }) },
@@ -504,32 +574,32 @@ const RULES: { test: RegExp; not?: RegExp; kinds?: QuestionKind[]; answer: (p: F
   { test: /\b(last|family)[\s_-]?name|surname\b/i, answer: (p) => p.lastName },
   { test: /^(?:full )?name\??$|\bfull[\s_-]?name\b|^your (?:full )?name\b|legal name/i, not: /company|employer|school|reference|referr/i, answer: (p) => p.fullName },
   { test: /\be-?mail\b/i, not: /referr|reference/i, answer: (p) => p.email },
-  { test: /country code|dial(?:l?ing)? code|calling code|phone code|\bisd\b/i, answer: (p, _c, q) => choose(q, p.dialCode, p.country) },
-  { test: /^(?:mobile|phone|telephone|contact)(?: number| no\.?)?$|\bphone\b|\b(?:mobile|whatsapp|contact) (?:number|no)\b/i, not: /referr|reference|country code|app\b/i, kinds: ['text'], answer: (p) => p.phone },
-  { test: /linkedin/i, not: /how did|hear about/i, kinds: TEXT_KINDS, answer: (p) => p.linkedinUrl },
-  { test: /github/i, not: /contribut|pull request|project/i, kinds: TEXT_KINDS, answer: (p) => p.githubUrl },
-  { test: /\b(portfolio|personal (?:website|site)|website|blog|other (?:url|link))\b/i, kinds: ['text'], answer: (p) => p.portfolioUrl },
+  { test: /country code|dial(?:l?ing)? code|calling code|phone code|\bisd\b/i, answer: (p, _c, q) => (isDialList(q) || q.kind !== 'text' ? dialAnswer(p, q) : p.dialCode) },
+  { test: /^(?:mobile|phone|telephone|contact)(?: number| no\.?)?$|\bphone\b|\b(?:mobile|whatsapp|contact) (?:number|no)\b/i, not: /referr|reference|country code|app\b/i, kinds: ['text'], field: 'userPhone', answer: (p, _c, q) => phoneFor(p, q) },
+  { test: /linkedin/i, not: /how did|hear about/i, kinds: TEXT_KINDS, field: 'linkedinUrl', answer: (p) => p.linkedinUrl },
+  { test: /github/i, not: /contribut|pull request|project/i, kinds: TEXT_KINDS, field: 'githubUrl', answer: (p) => p.githubUrl },
+  { test: /\b(portfolio|personal (?:website|site)|website|blog|other (?:url|link))\b/i, kinds: ['text'], field: 'portfolioUrl', answer: (p) => p.portfolioUrl },
   { test: /\b(?:previously|ever|formerly|before)\b.*\b(?:work(?:ed)?|employ\w*|consult\w*|intern\w*)\b.*\b(?:at|for|with|by)\b|^have you (?:worked|been employed|interned) (?:at|for|with|by)\b/i, answer: (p, ctx) => (ctx.company && p.resumeText ? (p.resumeText.includes(ctx.company.toLowerCase()) ? 'Yes' : 'No') : undefined) },
-  { test: /^(?:your )?(?:current|present|most recent|latest) (?:company|employer|organi[sz]ation)(?: name)?\??$|^(?:company|employer)(?: name)?$/i, kinds: TEXT_KINDS, answer: (p) => p.currentCompany },
-  { test: /^(?:your )?(?:current|present|most recent|latest) (?:job )?(?:title|role|designation|position)\??$|^(?:job )?(?:title|designation)$/i, kinds: TEXT_KINDS, answer: (p) => p.currentTitle },
-  { test: /\b(?:10th|tenth|class (?:x|10)|ssc|secondary school|matric\w*)\b/i, not: /12th|xii|hsc|senior secondary/i, answer: (p) => p.tenthPercent },
-  { test: /\b(?:12th|twelfth|class (?:xii|12)|hsc|senior secondary|higher secondary|intermediate|puc)\b/i, answer: (p) => p.twelfthPercent },
-  { test: /\b(?:c\.?g\.?p\.?a|gpa|cpi|sgpa|grade point|aggregate|academic score|percentage|marks)\b/i, answer: (p) => p.cgpa },
+  { test: /^(?:your )?(?:current|present|most recent|latest) (?:company|employer|organi[sz]ation)(?: name)?\??$|^(?:company|employer)(?: name)?$/i, kinds: TEXT_KINDS, field: 'currentCompany', answer: (p) => p.currentCompany },
+  { test: /^(?:your )?(?:current|present|most recent|latest) (?:job )?(?:title|role|designation|position)\??$|^(?:job )?(?:title|designation)$/i, kinds: TEXT_KINDS, field: 'currentTitle', answer: (p) => p.currentTitle },
+  { test: /\b(?:10th|tenth|class (?:x|10)|ssc|secondary school|matric\w*)\b/i, not: /12th|xii|hsc|senior secondary/i, field: 'tenthPercent', answer: (p) => p.tenthPercent },
+  { test: /\b(?:12th|twelfth|class (?:xii|12)|hsc|senior secondary|higher secondary|intermediate|puc)\b/i, field: 'twelfthPercent', answer: (p) => p.twelfthPercent },
+  { test: /\b(?:c\.?g\.?p\.?a|gpa|cpi|sgpa|grade point|aggregate|academic score|percentage|marks)\b/i, field: 'cgpa', answer: (p) => p.cgpa },
   { test: /currently (?:pursuing|enrolled|studying)|are you (?:a )?(?:current |currently )?(?:student|enrolled)|still (?:in college|studying)|pursuing (?:a|your) degree/i, answer: (p) => yesNo(p.studying) },
   { test: /\b(?:current )?year of (?:study|studies|degree)|which year (?:are you|of)|current (?:academic )?year|\bsemester\b/i, not: /graduat|passing|completion/i, answer: (p, _c, q) => choose(q, p.yearOfStudy, p.studying === false ? 'Graduated' : '') },
-  { test: /\b(branch|major|specialization|specialisation|discipline|stream|field of study|area of study|course name)\b/i, answer: (p) => p.major },
-  { test: /\b(university|college|school|institution|alma mater)\b/i, not: /high school|degree|major|discipline|year|gpa|grade/i, answer: (p) => p.college },
+  { test: /\b(branch|major|specialization|specialisation|discipline|stream|field of study|area of study|course name)\b/i, field: 'major', answer: (p) => p.major },
+  { test: /\b(university|college|school|institution|alma mater)\b/i, not: /high school|degree|major|discipline|year|gpa|grade/i, field: 'userCollege', answer: (p) => p.college },
   { test: /highest (?:qualification|education|degree|level)|education(?:al)? (?:level|qualification)|level of education/i, answer: (p, _c, q) => choose(q, p.degree, p.degreeLevel, p.degreeLevel.replace("'s", ''), p.degreeLevel === "Bachelor's" ? 'Graduate' : p.degreeLevel === "Master's" ? 'Post Graduate' : '') },
   { test: /\b(highest )?(degree|qualification)\b/i, not: /year|gpa|grade|university|college|pursu|enrol|currently|level/i, answer: (p, _c, q) => choose(q, p.degree, p.degreeLevel) },
-  { test: /\b(graduation|graduating|passing|completion) (?:year|date)|year of (?:graduation|passing)\b/i, answer: (p) => p.graduationYear },
-  { test: /\b(total |overall |relevant )?(?:years? of|yrs? of) (?:professional |work |relevant |industry )?experience\b|how many years|\b(?:total|overall|work|professional|relevant|industry) experience\b|\bexperience \(?in years\)?/i, not: /\b(with|in|using) (?!years?\b|months?\b)[A-Za-z]/, answer: (p, _c, q) => experienceAnswer(p, q) },
+  { test: /\b(graduation|graduating|passing|completion) (?:year|date)|year of (?:graduation|passing)\b/i, field: 'graduationYear', answer: (p) => p.graduationYear },
+  { test: /\b(total |overall |relevant )?(?:years? of|yrs? of) (?:professional |work |relevant |industry )?experience\b|how many years|\b(?:total|overall|work|professional|relevant|industry) experience\b|\bexperience \(?in years\)?/i, answer: (p, _c, q) => skillYears(p, q) },
   { test: /available for (?:a |an |the )?(\d+)[- ]?months?|(\d+)[- ]?months? (?:internship|duration|commitment)|internship duration|duration of (?:the )?internship|how long can you intern/i, answer: (p, _c, q) => internshipAnswer(p, q) },
   { test: /\b(?:18|eighteen)\+? years|\b18\+|at least 18|over 18|above 18|of legal (?:working )?age/i, answer: (p) => (p.adult ? 'Yes' : undefined) },
-  { test: /\bstipend\b/i, not: /current|last|previous/i, answer: (p) => p.expectedStipend },
-  { test: /\bnotice period|serving notice|last working day\b/i, answer: (p) => p.noticePeriod },
-  { test: /\b(expected|desired|expectation|target)\b.*\b(ctc|salary|compensation|pay)\b|\bsalary expectations?\b/i, answer: (p) => p.expectedCtc },
-  { test: /\b(current|present|existing)\b.*\b(ctc|salary|compensation|pay)\b|^ctc$/i, answer: (p) => p.currentCtc },
-  { test: /\b(earliest|when can you|availability to|available to) (?:start|join)|start date|joining date|date of joining\b/i, answer: (p) => p.earliestStart || p.noticePeriod },
+  { test: /\bstipend\b/i, not: /current|last|previous/i, field: 'expectedStipend', answer: (p) => p.expectedStipend },
+  { test: /\bnotice period|serving notice|last working day\b/i, field: 'noticePeriod', answer: (p) => p.noticePeriod },
+  { test: /\b(expected|desired|expectation|target)\b.*\b(ctc|salary|compensation|pay)\b|\bsalary expectations?\b/i, field: 'expectedCtc', answer: (p) => p.expectedCtc },
+  { test: /\b(current|present|existing)\b.*\b(ctc|salary|compensation|pay)\b|^ctc$/i, field: 'currentCtc', answer: (p) => p.currentCtc },
+  { test: /\b(earliest|when can you|availability to|available to) (?:start|join)|start date|joining date|date of joining\b/i, field: 'earliestStart', answer: (p) => p.earliestStart || p.noticePeriod },
   { test: /\brelocat/i, answer: (p) => (p.willingToRelocate ? (p.willingToRelocate === 'yes' ? 'Yes' : 'No') : undefined) },
   {
     test: /\b(sponsor\w*|visa|immigration case|work permit)\b/i,
@@ -547,18 +617,21 @@ const RULES: { test: RegExp; not?: RegExp; kinds?: QuestionKind[]; answer: (p: F
       return p.authorizedCountries.some((c) => c.toLowerCase() === country.toLowerCase()) ? 'Yes' : 'No';
     },
   },
-  { test: /\b(country of residence|country (?:do )?you (?:currently )?(?:live|reside)|current country|which country)\b|^country(?:\s*\(required\))?$/i, answer: (p) => p.country },
-  { test: /^(?:current |home |your )?city\b|city of residence|^town\/city|^city\/town/i, not: /relocat|willing|preferred|office/i, kinds: TEXT_KINDS, answer: (p) => p.city },
+  { test: /\b(country of residence|country (?:do )?you (?:currently )?(?:live|reside)|current country|which country)\b|^country(?:\s*\(required\))?$/i, answer: (p, _c, q) => (isDialList(q) ? dialAnswer(p, q) : p.country) },
+  { test: /^(?:current |home |your )?city\b|city of residence|^town\/city|^city\/town/i, not: /relocat|willing|preferred|office/i, kinds: TEXT_KINDS, field: 'preferredLocation', answer: (p, _c, q) => cityAnswer(p, q, p.city) },
   { test: /^(?:current )?state\b|state ?\/ ?(?:province|region)|^province|^region$/i, not: /statement/i, answer: (p, _c, q) => choose(q, p.state) },
-  { test: /\b(?:pin ?code|postal ?code|zip(?: ?code)?|post ?code)\b/i, answer: (p) => p.postalCode },
-  { test: /\b(?:current |permanent |residential |home |full |postal |mailing )?address\b/i, not: /e-?mail|web|url|ip address|address(?:ing|ed) /i, answer: (p) => p.address },
+  { test: /\b(?:pin ?code|postal ?code|zip(?: ?code)?|post ?code)\b/i, field: 'postalCode', answer: (p) => p.postalCode },
+  { test: /\b(?:current |permanent |residential |home |full |postal |mailing )?address\b/i, not: /e-?mail|web|url|ip address|address(?:ing|ed) /i, field: 'address', answer: (p) => p.address },
   { test: /preferred (?:work |job |office )?(?:location|city)|location preference|which (?:office|location) (?:would you|do you) prefer/i, answer: (p, _c, q) => choose(q, p.city) },
   { test: /\btwitter\b|\bx\.com\b/i, answer: () => undefined },
-  { test: /\b(current )?(location|city)\b|where are you (?:based|located)|based out of/i, not: /relocat|willing|preferred|office|hub|work from/i, kinds: TEXT_KINDS, answer: (p) => p.location },
+  { test: /\b(current )?(location|city)\b|where are you (?:based|located)|based out of/i, not: /relocat|willing|preferred|office|hub|work from/i, kinds: TEXT_KINDS, field: 'preferredLocation', answer: (p, _c, q) => cityAnswer(p, q, p.location) },
   { test: /\bhow (?:did )?you (?:hear|heard|find|found|learn|learned|come across|came across)|where did you (?:hear|find|see)|^(?:lead |candidate |application |referral )?source$/i, answer: (p, ctx, q) => heardAnswer(p, ctx, q) },
   { test: /\blanguages?\b/i, not: /programming|coding|scripting|framework|tech|stack|query|proficien|cefr|native|rate your/i, answer: (p) => (p.languages.length ? p.languages : undefined) },
   { test: /\breferr(?:ed|al)\b.*\b(by|name|employee)\b|employee who referred/i, answer: () => ({ leave: 'Only if someone really referred you.' }) },
 ];
+
+/** The profile detail a question asks for, if it is one Hirivo keeps. */
+export const profileField = (q: Question) => RULES.find((r) => r.test.test(q.label) && !r.not?.test(q.label) && (!r.kinds || r.kinds.includes(q.kind)))?.field;
 
 const isChoice = (q: Question) => q.kind !== 'text' && q.kind !== 'textarea' && q.kind !== 'typeahead';
 
@@ -593,13 +666,14 @@ export function inUnits(q: Pick<Question, 'label' | 'inputType'>, value: string)
 
 const NEGATED = /\b(?:not|never|without|unable|don'?t|can'?t|won'?t)\b/i;
 /** The answer the user gave to this question on an earlier form: same wording, or nearly the same. */
-export function savedAnswer(q: Question, saved: SavedAnswer[] | undefined, company = ''): string | string[] | undefined {
+export function savedAnswer(q: Question, saved: SavedAnswer[] | undefined, company = '', only?: 'corrected'): string | string[] | undefined {
   if (!saved?.length || !reusable(q.label, company)) return undefined;
   const label = norm(q.label);
   const tokens = new Set(label.split(' '));
   const figures = (label.match(/\d+/g) || []).join();
-  for (const exact of [true, false]) {
+  for (const exact of only ? [true] : [true, false]) {
     for (const s of saved) {
+      if (only && !s.corrected) continue;
       const other = norm(s.label);
       if (exact ? other !== label : other === label) continue;
       if (!exact) {
@@ -629,7 +703,11 @@ function routineAgreement(q: Question): string | undefined {
 /** Decides one question: the profile first, then what the user answered before. `{ ask: true }` means "let the AI try from the resume". */
 export function decide(q: Question, p: FillProfile, ctx: FillContext): Decision {
   const d = fromProfile(q, p, ctx);
-  if ('fill' in d || q.answered) return d;
+  if (q.answered) return d;
+  // What the user changed it to last time beats what Hirivo would say.
+  const theirs = savedAnswer(q, p.saved, ctx.company, 'corrected');
+  if (theirs?.length) return { fill: theirs, source: 'profile' };
+  if ('fill' in d) return d;
   const before = savedAnswer(q, p.saved, ctx.company);
   return before?.length ? { fill: before, source: 'profile' } : d;
 }
@@ -649,8 +727,13 @@ function fromProfile(q: Question, p: FillProfile, ctx: FillContext): Decision {
     if (agreed) return { fill: agreed, source: 'profile' };
   }
   if (CONSENT.test(q.label) || (q.kind === 'checkbox' && (/\b(agree|accept|consent|confirm)\b/i.test(q.label) || NEVER_ACCEPT.test(q.label)))) return { leave: 'Read and accept this yourself' };
+  if (isChoice(q) && isDialList(q)) {
+    const code = dialAnswer(p, q);
+    return code ? { fill: code, source: 'profile' } : { leave: 'Pick your phone’s country code.' };
+  }
   for (const rule of RULES) {
     if (!rule.test.test(q.label) || rule.not?.test(q.label) || (rule.kinds && !rule.kinds.includes(q.kind))) continue;
+    q.field = rule.field;
     const a = rule.answer(p, ctx, q);
     if (a && typeof a === 'object' && !Array.isArray(a)) return a;
     if (Array.isArray(a) ? a.length : has(a)) {
@@ -748,11 +831,44 @@ export async function readComboboxOptions(q: Question): Promise<string[]> {
   focusOn(input);
   click(control);
   await sleep(250);
-  const texts = listOptions(input).map((o) => textOf(o)).slice(0, 200);
+  const texts = listOptions(input).map((o) => textOf(o)).slice(0, 400);
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   leaveField(input);
   await sleep(80);
   return texts;
+}
+
+/**
+ * Which suggestion is the user's own city: the same name (or its other name: Bangalore, Bengaluru),
+ * in their state or country when several share it. Never just the first in the list.
+ */
+export function pickPlace(options: string[], place: NonNullable<Question['place']>): number {
+  const opts = options.map(norm);
+  const names = place.names.map(norm).filter(Boolean);
+  const same = opts.flatMap((o, i) => (names.some((n) => o === n || o.startsWith(`${n} `)) ? [i] : []));
+  const near = same.length ? same : opts.flatMap((o, i) => (names.some((n) => ` ${o} `.includes(` ${n} `)) ? [i] : []));
+  const here = near.filter((i) => place.within.some((w) => opts[i].includes(norm(w))));
+  if (here.length) return here[0];
+  // "Paris, Texas" for someone in France: the list names places, and none is theirs.
+  return near.length && (!place.within.length || !/,/.test(options[near[0]])) ? near[0] : -1;
+}
+
+/** Types into a box that looks things up, waits for its answer and says which one to take. */
+async function searchFor(input: HTMLInputElement, q: Question, value: string, read: () => HTMLElement[]): Promise<HTMLElement | undefined> {
+  for (const [n, text] of (q.place?.names || [value]).slice(0, 3).entries()) {
+    setNativeValue(input, text);
+    for (const type of ['keydown', 'keyup']) input.dispatchEvent(new KeyboardEvent(type, { key: text.slice(-1), bubbles: true }));
+    // The site asks its own server: usually under a second, sometimes a few.
+    for (let t = 0; t < (n ? 5 : 14); t++) {
+      await sleep(250);
+      const options = read();
+      const texts = options.map((o) => textOf(o));
+      const i = q.place ? pickPlace(texts, q.place) : pickOption(texts, value);
+      if (i >= 0) return options[i];
+      if (options.length && t > 7) break; // it answered, and this isn't there
+    }
+  }
+  return undefined;
 }
 
 /** Fills one question. Returns false when the value didn't fit any option. */
@@ -834,18 +950,16 @@ export async function fillQuestion(q: Question, value: string | string[], source
       focusOn(input);
       click(control);
       await sleep(200);
-      let options = listOptions(input);
-      if (!options.length) {
-        setNativeValue(input, first);
-        await sleep(300);
-        options = listOptions(input);
-      }
-      const i = pickOption(options.map((o) => textOf(o)), first);
-      if (i < 0) {
+      const options = listOptions(input);
+      const i = q.place ? pickPlace(options.map((o) => textOf(o)), q.place) : pickOption(options.map((o) => textOf(o)), first);
+      // Nothing listed until something is typed: a search box, such as Greenhouse's city.
+      const option = options[i] || (options.length ? undefined : await searchFor(input, q, first, () => listOptions(input)));
+      if (!option) {
+        setNativeValue(input, '');
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return false;
       }
-      click(options[i]);
+      click(option);
       await sleep(100);
       leaveField(input);
       mark(input, source);
@@ -854,19 +968,15 @@ export async function fillQuestion(q: Question, value: string | string[], source
     case 'typeahead': {
       const input = q.els[0] as HTMLInputElement;
       focusOn(input);
-      setNativeValue(input, first);
-      for (const type of ['keydown', 'keyup']) input.dispatchEvent(new KeyboardEvent(type, { key: first.slice(-1), bubbles: true }));
-      // Suggestions come from the site's own search; give it a moment.
-      let options: HTMLElement[] = [];
-      for (let t = 0; t < 12 && !options.length; t++) {
-        await sleep(250);
-        options = typeaheadOptions(input);
-      }
-      if (options.length) {
-        const i = pickOption(options.map((o) => textOf(o)), first);
-        click(options[Math.max(0, i)]);
+      const option = await searchFor(input, q, first, () => typeaheadOptions(input));
+      if (option) {
+        click(option);
         await sleep(150);
-      }
+      } else if (typeaheadOptions(input).length) {
+        // It has suggestions and none is right. Picking one anyway would be a wrong answer.
+        setNativeValue(input, '');
+        return false;
+      } else setNativeValue(input, first); // no suggestions at all: a plain box after all
       mark(input, source);
       return true;
     }

@@ -11,6 +11,7 @@ import { gmailConnected } from '../../services/gmail';
 import { type TrackerInput, type TrackerRow } from '../../services/tracker';
 import type { GoTo } from '../App';
 import { Callout, CountUp, Progress, timeAgo } from '../ui';
+import { MAX_READY } from '../../services/autopilot/queue';
 import { AUTOMATION_DEFAULTS, RoutineAgreements } from './AutopilotViews';
 import { KIND_LABEL, ofKind, searchCovers, shownKind } from './KindFilter';
 import { MatchRow } from './MatchesView';
@@ -64,6 +65,8 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
     if (!running && !(run?.finishedAt && !run.error && run.found > 0 && Date.now() - run.finishedAt < 10 * 60_000)) await search();
   };
   const pause = () => pauseAutopilot();
+  const waitingForYes = rows.filter((r) => r.auto?.ready && r.stage === 'needs-you');
+  const full = work.autopilot.filter((j) => j.status === 'needs-you' && j.ready && j.tabId !== undefined).length >= MAX_READY;
 
   const title = !ready ? 'Finish setting up' : solo ? 'Applying to one job' : on ? (working || queued ? 'Applying for you' : running ? 'Searching for you' : 'Watching for new jobs') : messages || applied ? 'Paused' : 'Ready when you are';
   const status = !ready
@@ -74,7 +77,7 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
       ? progressText(run)
       : on
         ? queued
-            ? next ? `Next: ${next.company}, at ${new Date(next.auto!.startsAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. A short wait between companies keeps it looking like a person.` : `${queued} waiting. Hirivo works on one company at a time.`
+            ? full ? `${waitingForYes.length} applications are filled in and wait for your yes. Submit or decline some and Hirivo goes on.` : next ? `Next: ${next.company}, at ${new Date(next.auto!.startsAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. A short wait between companies keeps it looking like a person.` : `${queued} waiting. Hirivo works on one company at a time.`
             : !loaded
               ? ''
               : !run?.finishedAt || run.error
@@ -84,7 +87,7 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
                 : `Searched ${timeAgo(run.finishedAt)}. It looks again every 2 hours and takes matches that score ${ap.minScore} or more.`
         : messages || applied
           ? 'Nothing is sent or submitted until you press Start.'
-          : 'Press Start and Hirivo writes to hiring people and applies for you.';
+          : 'Press Start and Hirivo fills in applications for you to approve, and writes to hiring people.';
   const open = async (k: JobKind) => (await patchSettings({ matchKind: k }), goTo('matches'));
 
   return (
@@ -141,11 +144,11 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
                   {!ap.sendEmails ? 'Not send emails (turned off in Settings → Automation).' : gmail ? <>Email founders and hiring people from <b>{gmail.email}</b> with your resume, without asking each time.</> : <>Not send emails yet: Gmail isn't connected. <button className="linklike" onClick={() => goTo('settings', 'gmail')}>Connect it</button></>}
                 </span>
               </li>
-              <li className={ap.submitForms ? 'ok' : 'neutral'}><ShieldCheck /><span>{ap.submitForms ? 'Fill and submit applications, every step of the form. It stops for CAPTCHAs, sign-ins and questions only you can answer, and asks you each question once. You can watch each one in its tab and pause at any point.' : 'Fill applications and leave Submit to you.'}</span></li>
+              <li className="ok"><ShieldCheck /><span>Fill in applications in a tab you can watch, every step of the form, and {ap.autoSubmit ? 'submit them without asking' : <>ask you <b>before each one is submitted</b></>}. It leaves CAPTCHAs, sign-ins and questions only you can answer to you, and learns from what you type.</span></li>
               <li className="ok"><ShieldCheck /><span>Write LinkedIn notes for you to send. It never acts on LinkedIn.</span></li>
               {!anySite && <li className="neutral"><ShieldCheck /><span>Skip forms on companies’ own websites, because it can’t open those yet. <button className="linklike" onClick={async () => setAnySite(await allowAnySite())}>Allow it</button></span></li>}
             </ul>
-            {ap.submitForms && <RoutineAgreements settings={settings} />}
+            <RoutineAgreements settings={settings} />
             <div className="row">
               <button className="btn primary" onClick={start}>
                 <Play /> Start now

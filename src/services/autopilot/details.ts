@@ -13,6 +13,7 @@ export interface PostingDetails {
   description: string;
   applyUrl: string;
   postedAt?: string;
+  easyApply?: boolean; // on LinkedIn: applied for inside LinkedIn, not on the company's site
   poster?: { name: string; role?: string; profileUrl?: string; email?: string };
 }
 

@@ -12,13 +12,13 @@ export function SavedAnswersList() {
   return (
     <div className="stack">
       <div className="h1">Remembered from forms</div>
-      <p className="small muted">When you answer a question Hirivo left for you, it is kept here, on this computer, and used the next time a form asks the same. Personal questions, ID numbers and anything about one job are never kept.</p>
+      <p className="small muted">What you type or change on a form is kept here, on this computer, and used the next time a form asks the same. Longer texts written for one company are only used to learn how you write. Personal questions and ID numbers are never kept.</p>
       {rows.length === 0 && <p className="small muted">Nothing yet.</p>}
       {rows.length > 0 && (
         <div className="list">
           {rows.map((r) => (
             <div key={r.id} className="list-item ask-once">
-              <label htmlFor={`saved-${r.id}`}>{r.label}</label>
+              <label htmlFor={`saved-${r.id}`}>{r.label}{r.example && <span className="small muted"> · how you wrote to {r.example}</span>}</label>
               <div className="row">
                 <input id={`saved-${r.id}`} key={String(r.value)} defaultValue={[r.value].flat().join(', ')} onBlur={(e) => change(r, e.target.value)} />
                 <button type="button" className="btn icon ghost" aria-label={`Forget the answer to ${r.label}`} title="Forget this answer" onClick={() => db.answers.delete(r.id)}><Trash2 /></button>

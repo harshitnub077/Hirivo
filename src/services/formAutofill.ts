@@ -49,13 +49,36 @@ export function cgpaFromResume(text: string): string {
   return v > 0 && v <= scale ? `${m[1]}/${scale === 4 ? 4 : 10}` : '';
 }
 
+const NOT_A_CITY = /^(?:india|bharat|united states|usa?|united kingdom|uk|canada|germany|france|singapore|australia|netherlands|ireland|uae|united arab emirates|japan|remote|anywhere|worldwide|wfh|work from home)$/i;
+
+/** "9876543210", "09876543210", "+91 98765 43210" → with its country code, and without. */
+export function phoneParts(raw: string, dial: string): { full: string; local: string; dial: string } {
+  const text = raw.trim();
+  const digits = text.replace(/\D/g, '');
+  if (!digits) return { full: '', local: '', dial };
+  const known = [dial, ...Object.values(DIAL)].filter(Boolean).map((d) => d.replace('+', '')).sort((a, b) => b.length - a.length);
+  if (/^\s*(?:\+|00)/.test(text)) {
+    const all = digits.replace(/^00/, '');
+    const code = known.find((c) => all.startsWith(c));
+    return code ? { full: text.startsWith('+') ? text : `+${code} ${all.slice(code.length)}`, local: all.slice(code.length), dial: `+${code}` } : { full: `+${all}`, local: '', dial };
+  }
+  const local = digits.replace(/^0+/, '');
+  // Ten digits starting 6 to 9 is an Indian mobile number; twelve starting 91 is one with its code.
+  if (/^91[6-9]\d{9}$/.test(local)) return { full: `+91 ${local.slice(2)}`, local: local.slice(2), dial: '+91' };
+  const code = dial || (/^[6-9]\d{9}$/.test(local) ? '+91' : '');
+  return { full: code ? `${code} ${local}` : text, local, dial: code };
+}
+
 export function buildFillProfile(settings: UserSettings | null, resumeText = '', now = new Date()): FillProfile {
   const fullName = settings?.userFullName?.trim() || '';
   const nameParts = fullName.split(/\s+/);
   const location = settings?.preferredLocation || '';
   const parts = location.split(/\s*,\s*/).filter(Boolean);
   const city = cityOf(location);
-  const country = settings?.country || '';
+  const indianPhone = phoneParts(settings?.userPhone || '', '').dial === '+91';
+  const country = settings?.country || city?.country || (/\bindia\b/i.test(location) || indianPhone ? 'India' : '');
+  const phone = phoneParts(settings?.userPhone || '', DIAL[country.toLowerCase()] || '');
+  const cityName = parts.find((x) => !NOT_A_CITY.test(x)) || (city && !NOT_A_CITY.test(city.name) ? city.name : '');
   const degree = settings?.degree || '';
   const gradYear = Number(settings?.graduationYear) || 0;
   // The academic year ends around June: someone graduating in 2026 is still studying in March 2026.
@@ -70,7 +93,8 @@ export function buildFillProfile(settings: UserSettings | null, resumeText = '',
     firstName: nameParts[0] || '',
     lastName: nameParts.length > 1 ? nameParts.slice(1).join(' ') : '',
     email: settings?.userEmail || '',
-    phone: settings?.userPhone || '',
+    phone: phone.full,
+    phoneLocal: phone.local,
     location,
     country,
     linkedinUrl: settings?.linkedinUrl || '',
@@ -93,11 +117,12 @@ export function buildFillProfile(settings: UserSettings | null, resumeText = '',
     eeoDecline: Boolean(settings?.eeoDecline),
     acceptRoutine: Boolean(settings?.acceptRoutine),
     resumeText: resumeText.toLowerCase(),
-    city: parts[0] || city?.name || '',
+    city: cityName,
+    cityNames: cityName ? Array.from(new Set([cityName, ...(city ? [city.name, ...(city.aliases || [])] : [])].map((n) => n.replace(/\b\w/g, (m) => m.toUpperCase())))) : [],
     state: settings?.state || (parts.length >= 2 && !/india|united|usa|uk/i.test(parts[1]) ? parts[1] : (city && CITY_STATE[city.name]) || ''),
     postalCode: settings?.postalCode || '',
     address: settings?.address || '',
-    dialCode: settings?.userPhone?.trim().match(/^\+\d{1,3}/)?.[0] || DIAL[country.toLowerCase()] || (city?.country === 'India' ? '+91' : ''),
+    dialCode: phone.dial || DIAL[country.toLowerCase()] || '',
     major: settings?.major || degree.split(/\s*,\s*|\s+in\s+/i)[1]?.trim() || '',
     degreeLevel: degreeLevel(degree),
     cgpa: settings?.cgpa || cgpaFromResume(resumeText),

@@ -63,7 +63,8 @@ function network({ scam = false, board = true } = {}) {
     const url = String(input);
     if (url.includes('linkedin.com/jobs-guest/jobs/api/jobPosting/')) {
       if (init?.credentials !== 'omit') throw new Error('LinkedIn must be read logged-out');
-      return new Response(LINKEDIN_PAGE);
+      // Acme's own posting when its board is there; otherwise the saved page of a company without one.
+      return new Response(board ? LINKEDIN_PAGE.replace(/Sirma Business Consulting India Private Ltd\./g, 'Acme').replace(/Backend Developer Intern with Devops Knowledge \([^)]*\)In-Office Role/g, 'Backend Engineer') : LINKEDIN_PAGE);
     }
     if (!board && url.includes('/boards/acme/jobs')) return new Response('', { status: 404 });
     if (url.includes('/boards/acme/jobs/123'))
@@ -79,7 +80,7 @@ function network({ scam = false, board = true } = {}) {
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
-  await patchSettings({ userFullName: 'Aarav Mehta', userEmail: 'a@x.dev', dailySendCap: 15, autopilot: { enabled: true, sendEmails: true, submitForms: true, peoplePerCompany: 5 } });
+  await patchSettings({ userFullName: 'Aarav Mehta', userEmail: 'a@x.dev', dailySendCap: 15, autopilot: { enabled: true, sendEmails: true, autoSubmit: true, peoplePerCompany: 5 } });
   await db.facts.bulkPut([
     { id: 'FACT-01', category: 'METRIC', claim: 'Built a Go service that reconciles 2 million card transactions a day, replacing a nightly batch job.', sourceSnippet: '', verified: true },
     { id: 'FACT-02', category: 'METRIC', claim: 'Cut p99 latency of the authorisation API from 480 ms to 120 ms by adding Redis caching.', sourceSnippet: '', verified: true },
@@ -107,7 +108,7 @@ describe('Autopilot, start to finish', () => {
     expect((await db.outreach.toArray()).every((o) => o.autopilot && o.gmailThreadId)).toBe(true);
     expect((await db.discovered.get('yc:x'))?.status).toBe('applied');
     expect(host.apply).toHaveBeenCalledWith('https://job-boards.greenhouse.io/acme/jobs/123', true, true, expect.any(String));
-    expect(row.steps.map((s) => s.text).join(' | ')).toMatch(/Read “Backend Engineer” at Acme.*Company site: acme.com.*Sent to .*Submitted/);
+    expect(row.steps.map((s) => s.text).join(' | ')).toMatch(/Read “Backend Engineer” at Acme.*Company site: acme.com.*Submitted.*Sent to /);
   });
 
   it('never emails the same person twice', async () => {
@@ -135,6 +136,28 @@ describe('Autopilot, start to finish', () => {
     expect(row.steps.at(-1)?.text).toMatch(/Skipped to protect you: Asks you to pay/);
   });
 
+  it('asks before anything is submitted unless told otherwise, and still writes to people', async () => {
+    network();
+    await patchSettings({ autopilot: { enabled: true, sendEmails: true, peoplePerCompany: 1 } });
+    const { row, host, sent, notes } = await run(GH_URL, { status: 'ready', tabId: 7 });
+    expect(host.apply).toHaveBeenCalledWith('https://job-boards.greenhouse.io/acme/jobs/123', false, true, expect.any(String));
+    expect(row).toMatchObject({ status: 'needs-you', ready: true, needs: 'Ready to submit', tabId: 7 });
+    expect(row.applied).toBeFalsy();
+    expect(row.stage).toBeUndefined();
+    expect(notes[0]).toMatch(/Submit to Acme\?/);
+    expect(sent).toHaveLength(1);
+  });
+  it('writes to nobody once the user says no', async () => {
+    network();
+    await enqueue([{ url: GH_URL, title: 'Backend Engineer', company: 'Acme' }]);
+    const item = (await db.autopilot.toArray())[0];
+    const h = fakeHost({ status: 'ready' });
+    const apply = h.host.apply;
+    h.host.apply = vi.fn(async (...a: Parameters<typeof apply>) => (await db.autopilot.update(item.id, { declined: true }), apply(...a)));
+    await processJob(item, h.host);
+    expect(h.sent).toEqual([]);
+  });
+
   it('leaves consent ticks to the user and says so', async () => {
     network();
     const { row, notes } = await run(GH_URL, { status: 'needs-you', needs: 'Tick the consent box (only you can agree to it), then press Submit', left: [{ label: 'I consent to…', required: true }] });
@@ -147,7 +170,7 @@ describe('Autopilot, start to finish', () => {
     const { row, host } = await run('https://www.linkedin.com/jobs/view/backend-engineer-at-acme-4040404040/');
     expect(host.apply).toHaveBeenCalledWith(GH_URL, true, true, expect.any(String));
     expect(host.readPage).not.toHaveBeenCalled(); // never a LinkedIn tab
-    expect(row).toMatchObject({ status: 'done', url: GH_URL });
+    expect(row).toMatchObject({ status: 'done', applied: true, formUrl: GH_URL });
     expect(row.steps.map((s) => s.text).join(' | ')).toMatch(/Found it on Acme’s own Greenhouse board/);
   });
 
@@ -161,7 +184,7 @@ describe('Autopilot, start to finish', () => {
     const log = row.steps.map((s) => s.text).join(' | ');
     expect(log).toMatch(/Read “Backend Developer Intern with Devops Knowledge.*” at Sirma Business Consulting India Private Ltd\./);
     expect(log).toMatch(/people|People/); // research still runs
-    expect(log).toMatch(/Apply on LinkedIn yourself/);
+    expect(log).toMatch(/never acts in your LinkedIn account/);
   });
 
   it('keeps automatic runs quiet and their tabs closed', async () => {
@@ -181,7 +204,7 @@ describe('pacing', () => {
   it('waits 1-3 minutes between applications, not after the last one', async () => {
     network();
     // One email per job, so the 30-90 s gaps between emails don't mix in.
-    await patchSettings({ autopilot: { enabled: true, sendEmails: true, submitForms: true, peoplePerCompany: 1 } });
+    await patchSettings({ autopilot: { enabled: true, sendEmails: true, autoSubmit: true, peoplePerCompany: 1 } });
     await enqueue([{ url: GH_URL, title: 'Backend Engineer', company: 'Acme' }, { url: 'https://job-boards.greenhouse.io/acme/jobs/124', title: 'Backend Engineer', company: 'Acme' }]);
     const h = fakeHost();
     await runQueue(h.host);
