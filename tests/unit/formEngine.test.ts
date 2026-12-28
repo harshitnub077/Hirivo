@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { countryOf, decide, fillQuestion, findQuestions, pickOption, type FillContext, type Question } from '../../src/content/formEngine';
+import { countryOf, decide, fillQuestion, findQuestions, pickOption, pickPlace, type FillContext, type Question } from '../../src/content/formEngine';
 import { buildFillProfile } from '../../src/services/formAutofill';
 import { finishAnswer } from '../../src/services/formAnswers';
 import { fixCompanyName } from '../../src/services/proofWriter';
@@ -177,5 +177,39 @@ describe('found in the live run', () => {
     expect(retryAfterSeconds(null, 'try again in 1m2.5s')).toBeCloseTo(62.5);
     expect(retryAfterSeconds('7', '')).toBe(7);
     expect(retryAfterSeconds(null, 'nothing here')).toBeUndefined();
+  });
+});
+
+describe('places, country codes and years of a skill', () => {
+  const Q = (label: string, kind: Question['kind'] = 'text', options: string[] = []): Question => ({ id: 'q', kind, label, options, required: true, inputType: 'text', answered: false, els: [] });
+  const me = { ...profile, city: 'Bengaluru', cityNames: ['Bengaluru', 'Bangalore'], state: 'Karnataka', country: 'India', dialCode: '+91', resumeText: 'python, react and sql projects' };
+  const ctx = { company: 'Hone' };
+  it('takes the user’s own city from the suggestions, or none', () => {
+    const at = { names: ['Bengaluru', 'Bangalore'], within: ['Karnataka', 'India'] };
+    expect(pickPlace(['Bangalore Town, Karachi, Pakistan', 'Bangalore, Karnataka, India'], at)).toBe(1);
+    expect(pickPlace(['Salem, Oregon, United States', 'Salem, Tamil Nadu, India'], { names: ['Salem'], within: ['Tamil Nadu', 'India'] })).toBe(1);
+    expect(pickPlace(['Salem, Oregon, United States'], { names: ['Salem'], within: ['India'] })).toBe(-1);
+    expect(pickPlace(['Pune', 'Bengaluru'], at)).toBe(1);
+  });
+  it('picks +91 for India whatever the list looks like', () => {
+    const lists = [['Afghanistan +93', 'India +91', 'Indonesia +62', 'Iran +98'], ['+1', '+91', '+911', '+44'], ['AF (+93)', 'IN (+91)', 'ID (+62)', 'US (+1)']];
+    for (const o of lists) for (const label of ['Country', 'Phone', 'Country code']) expect(decide(Q(label, 'select', o), me, ctx)).toMatchObject({ fill: o[1] });
+  });
+  it('never gives the user’s total years as years of one skill', () => {
+    const years = ['None', '1-2 Years', '3-5 Years', '5+ Years'];
+    const p = { ...me, yearsExperience: 4 };
+    expect(decide(Q('How many years of C#.NET experience do you have?', 'select', years), p, ctx)).toMatchObject({ fill: 'None' });
+    expect(decide(Q('How many years of React.js experience do you have?', 'select', years), p, ctx)).toEqual({ ask: true });
+    expect(decide(Q('How many years of experience do you have?', 'select', years), p, ctx)).toMatchObject({ fill: '4' });
+    expect(decide(Q('Years of professional work experience', 'select', years), p, ctx)).toMatchObject({ fill: '4' });
+  });
+  it('doesn’t invent a US state', () => {
+    const label = 'What is your state of residence within the United States?';
+    expect(decide(Q(label), me, ctx)).toMatchObject({ fill: 'I live in Bengaluru, India, outside the United States' });
+    expect(decide(Q(label, 'select', ['Alabama', 'Alaska', 'Indiana']), me, ctx)).toHaveProperty('leave');
+  });
+  it('uses the user’s correction before the profile', () => {
+    const p = { ...me, noticePeriod: 'Immediately', saved: [{ label: 'Notice period', value: '15 days', corrected: true }] };
+    expect(decide(Q('Notice period'), p, ctx)).toMatchObject({ fill: '15 days' });
   });
 });

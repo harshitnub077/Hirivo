@@ -2,7 +2,7 @@
 // A whole application, start to finish: questions that appear because of an answer, forms with
 // steps, web components, a form that refuses an answer, and what Hirivo must leave alone.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { answersToRemember, applyThrough, emptyReport, fillPage, readJobPage, type FillInput, type Report } from '../../src/content/fillRun';
+import { answersNow, answersToRemember, applyThrough, emptyReport, fillPage, readJobPage, type FillInput, type Report } from '../../src/content/fillRun';
 import { currentAnswer, decide, findApplyControl, findNextButton, findQuestions, findSubmitButton, inUnits, reformat, reusable, savedAnswer, type Question } from '../../src/content/formEngine';
 import { buildFillProfile, fillJobContext } from '../../src/services/formAutofill';
 import type { AskRequest, AskResponse } from '../../src/content/profileTypes';
@@ -198,8 +198,41 @@ describe('remembering answers', () => {
     page(`<form>${field('s', 'T-shirt size')}${field('g', 'Gender')}${field('w', 'Why do you want to join us?')}${field('v', 'Do you need visa sponsorship?')}</form>`);
     const report: Report = { ...emptyReport(), left: findQuestions().map((q) => ({ q })) };
     document.querySelectorAll('input').forEach((i) => (i.value = 'x'));
-    expect(answersToRemember(report, 'Acme')).toEqual([{ label: 'T-shirt size', value: 'x' }]);
+    expect(answersToRemember(report, 'Acme', () => true, new Map())).toEqual([{ label: 'T-shirt size', value: 'x' }]);
+    expect(answersToRemember(report, 'Acme', () => false, new Map())).toEqual([]); // the site filled it, not the user
     expect(reusable('What do you know about Acme?', 'Acme')).toBe(false);
+  });
+  it('learns corrections, profile details and how the user writes', () => {
+    page(`<form>${field('n', 'Notice period')}${field('c', 'Current location')}${field('t', 'T-shirt size')}<label for="w">Why do you want to join us?</label><textarea id="w"></textarea></form>`);
+    const [notice, , shirt] = findQuestions();
+    $('#n').value = 'Immediately';
+    $('#t').value = 'M';
+    const report: Report = { ...emptyReport(), profile: [{ q: notice }, { q: shirt }] };
+    const before = answersNow();
+    $('#n').value = '15 days';
+    $('#c').value = 'Pune, India';
+    const why = 'I spent last summer building a search tool for our library, and your work on search is the closest thing to it I have found.';
+    $('#w').value = why;
+    expect(answersToRemember(report, 'Acme', () => true, before)).toEqual([
+      { label: 'Notice period', value: '15 days', corrected: true, field: 'noticePeriod' },
+      { label: 'Current location', value: 'Pune, India', field: 'preferredLocation' },
+      { label: 'Why do you want to join us?', value: why, example: 'Acme' },
+    ]);
+  });
+  it('sends exactly what the user approved, and nothing while a required answer is missing', async () => {
+    const form = (extra = '') => page(`<form onsubmit="return false">${field('n', 'Full name')}${field('e', 'Email')}<label for="h">Hours a week you can work *</label><input id="h" required>${extra}<button type="submit">Submit application</button></form>`);
+    form();
+    let sent = 0;
+    $('button').addEventListener('click', () => (sent++, (document.body.innerHTML = '<p>Thank you for applying</p>')));
+    const i = input();
+    const report = emptyReport();
+    const once = { submit: true, approved: true, presses: 2, report };
+    $('#n').value = 'My own spelling';
+    expect(await apply(i, once)).toMatchObject({ status: 'needs-you' });
+    expect(sent).toBe(0);
+    $('#h').value = '20';
+    expect(await apply(i, once)).toMatchObject({ status: 'submitted' });
+    expect(sent).toBe(1);
   });
   it('reads back what is chosen', () => {
     page('<select id="s"><option value="">Select</option><option value="1" selected>Two years</option></select><label><input type="radio" name="r" checked>Yes</label><label><input type="radio" name="r">No</label>');

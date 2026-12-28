@@ -151,6 +151,8 @@ export function parseLinkedInPosting(html: string, now = Date.now()) {
       : undefined,
     companyUrl: companyPageUrl(doc.querySelector('.topcard__org-name-link')?.getAttribute('href') || undefined),
     applyUrl: externalApplyUrl(doc.querySelector('#applyUrl')),
+    // Signed out, LinkedIn says only whether Apply leaves for the company's site, not where to.
+    easyApply: /apply-link-offsite/.test(html) ? false : /apply-link-onsite/.test(html) ? true : undefined,
     applicants: /\d/.test(applicants) ? applicants : undefined,
     seniority: criteria['seniority level'] || undefined,
     employment: criteria['employment type'] || undefined,

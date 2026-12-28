@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
+import type { ProfileField } from '../content/profileTypes';
 
 export interface ResumeRecord {
   id: string; // 'primary'
@@ -391,6 +392,7 @@ export interface OpenAsk {
   label: string;
   kind: string;
   options: string[];
+  field?: ProfileField; // the profile detail it asks for
 }
 
 /** One job handed to Autopilot: research, checks, emails and the application, start to finish. */
@@ -411,6 +413,8 @@ export interface AutopilotJob {
   asksOnly?: boolean; // nothing else is in the way, so an answer lets Hirivo finish
   force?: boolean; // run even if the checks say skip
   auto?: boolean; // taken from a search by "Take new matches by itself", not handed over by the user
+  ready?: boolean; // everything is filled in and it waits for the user's yes or no
+  declined?: boolean; // the user said no to submitting it: nothing more is done for this job
   solo?: boolean; // the user handed over just this one while Hirivo is paused
   formUrl?: string; // where the application form is, when it isn't on the posting
   watchTab?: number; // the tab it is being worked on in, for the user to watch
@@ -492,7 +496,7 @@ export interface UserSettings {
   autopilot?: {
     enabled: boolean;
     sendEmails: boolean; // to verified addresses only, through the user's Gmail
-    submitForms: boolean; // press Submit when every required question is answered
+    autoSubmit?: boolean; // submit without asking. Off by default: every application waits for the user's yes
     peoplePerCompany: number; // 1-5
     linkedinNotes?: boolean; // prepare LinkedIn notes for the user to send (default on)
     autoApply?: boolean; // hand new matches from each search to Autopilot
@@ -526,6 +530,9 @@ export interface AnswerMemory {
   label: string;
   value: string | string[];
   savedAt: number;
+  corrected?: boolean; // the user changed what Hirivo had filled in, so this comes before the profile
+  field?: ProfileField; // the profile detail it answers
+  example?: string; // written for this one company: shows how the user writes, never reused as an answer
 }
 
 /** A company's own job board, learned from a link in a list, a post or a job site, and read directly from then on. */

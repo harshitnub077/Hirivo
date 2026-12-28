@@ -75,7 +75,7 @@ export function TrackerItem({ row, settings }: { row: TrackerRow; settings: User
 
   const action =
     need?.kind === 'form' ? (
-      <button className="btn sm strong" onClick={() => openForm(row)}>{onPortal(row) ? 'Apply' : 'Finish'}</button>
+      <button className="btn sm strong" onClick={() => openForm(row)}>{row.auto?.ready ? 'Review' : onPortal(row) ? 'Apply' : 'Finish'}</button>
     ) : need?.kind === 'followup' ? (
       <button className="btn sm strong" onClick={() => followUp(need.message)}>{copied === need.message.id ? 'Copied' : need.message.channel === 'linkedin' ? 'Copy it' : 'Follow up'}</button>
     ) : need?.kind === 'note' ? (

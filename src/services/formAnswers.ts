@@ -14,6 +14,8 @@ import { plainWords, toneIssues } from './humanTone';
 import { stripCitations } from './outreach';
 import { writeAnswer } from './answerWriter';
 import { toDocx } from './resumeExport';
+import { ownWriting } from './answerMemory';
+import { needFrom, relatedFacts } from './jobNeed';
 import { jobIdOf } from './autopilot/queue';
 import type { AskQuestion, AskRequest, AskResponse } from '../content/profileTypes';
 
@@ -123,11 +125,15 @@ export function finishAnswer(q: AskQuestion, raw: unknown, facts: { id: string; 
 const withoutContacts = (t: string) => t.replace(/[\w.+-]+@[\w.-]+/g, '').replace(/\+?\d[\d\s().-]{8,}\d/g, '');
 
 export async function answerFormQuestions(req: AskRequest): Promise<AskResponse> {
-  const [settings, facts, voice, resume] = await Promise.all([getSettings(), db.facts.toArray(), db.voiceProfiles.get('default'), db.resumes.get('primary')]);
+  const [settings, resumeFacts, voice, resume, own] = await Promise.all([getSettings(), db.facts.toArray(), db.voiceProfiles.get('default'), db.resumes.get('primary'), ownWriting()]);
   if (!settings.groqApiKey && !settings.geminiApiKey && !settings.openrouterApiKey) {
     return { answers: {}, error: 'Add a free AI key in Hirivo → Settings → AI keys to write these answers.' };
   }
-  if (facts.length === 0) return { answers: {}, error: 'Upload your resume in Hirivo first. Answers only use facts from it.' };
+  if (resumeFacts.length === 0) return { answers: {}, error: 'Upload your resume in Hirivo first. Answers only use facts from it.' };
+
+  // What the user wrote about themselves on earlier forms is as true as their resume. What they
+  // wrote to one company only shows how they sound.
+  const facts: ResumeFact[] = [...resumeFacts, ...own.filter((a) => !a.example).slice(0, 6).map((a, i) => ({ id: `FACT-${900 + i}`, claim: String(a.value).replace(/\s+/g, ' ').slice(0, 600), category: 'PROJECT' as const, sourceSnippet: a.label, verified: true }))];
 
   const job = await knownJob(req.job.url);
   const onPage = req.job.description || '';
@@ -148,6 +154,10 @@ export async function answerFormQuestions(req: AskRequest): Promise<AskResponse>
   const resumeText = withoutContacts(resume?.rawText || '').slice(0, 3500);
   const known = `${profile}\n${facts.map((f) => f.claim).join('\n')}\n${resume?.rawText || ''}`;
   const lead = factsFor(req.questions, facts, `${title} ${description}`);
+  const need = needFrom({ title, description }, { skills: settings.skills, facts });
+  const related = new Set(relatedFacts(facts, { title, description }, need, 700).slice(0, 4));
+  const closest = facts.filter((f) => [...related].some((r) => r.toLowerCase().includes(f.claim.slice(1, 60).toLowerCase()))).map((f) => f.id);
+  const samples = own.slice(0, 3).map((a) => `- asked “${a.label}”: ${String(a.value).replace(/\s+/g, ' ').slice(0, 450)}`).join('\n');
 
   const system = `You fill in a job application for a real person, in their own voice. Answers must read like a thoughtful person wrote them for THIS job: specific, plain, warm, no template phrases.
 
@@ -163,6 +173,10 @@ HONESTY (most important):
 HOW TO WRITE the long answers:
 - Answer the question in the first sentence. Then one concrete thing the applicant did: what the problem was, what they did, what came of it. Then, if it fits, how that connects to one named part of this job.
 - First person, short everyday words, contractions, sentences of different lengths${voice ? ` (about ${voice.avgSentenceLength} words on average, as this person writes)` : ''}. One idea per sentence. At most three facts.
+- "Why us / why this role": name one thing this job is about (THE JOB NEEDS says it best), then the thing the applicant has already done that is closest to it, then what they want to do or learn there. No praise of the company.
+- "Tell us about a time / a project": the situation in one sentence, the applicant's own part, the result with its number if a fact has one, and what they'd do the same or differently only if a fact shows it. If no fact is about what they ask, answer null: an invented story is the worst answer of all.
+- Short boxes ("Level of education", "Current status"): the plain fact, no sentence.
+- Swap test: if the answer would still make sense with another company's name in it, it is too general. Rewrite it around this job.
 - Two answers on this form must not tell the same story. "Lead with" lists the best facts for each question; ignore one that doesn't answer it.
 - Never write: "I am writing to", "I would love to", "passionate", "excited", "thrilled", "keen", "leverage", "utilize", "align with", "I believe I would be a great fit", "esteemed", "Thank you for your time and consideration", "dynamic", "synergy", "not only … but also", "As a …," as an opening. No em dashes, no exclamation marks, no summing-up last line.
 Cover letters sign off with "${settings.userFullName || 'the applicant'}".
@@ -187,7 +201,7 @@ ${profile}
 
 FACTS:
 ${facts.map((f) => `[${f.id}] ${f.claim}`).join('\n')}
-${resumeText ? `\nRESUME (for choices and short answers):\n${resumeText}\n` : ''}
+${need.asksFor || closest.length ? `\nTHE JOB NEEDS: ${need.asksFor || need.skills.slice(0, 4).join(', ')}${closest.length ? `. Closest facts: ${closest.join(', ')}` : ''}\n` : ''}${samples ? `\nHOW THIS PERSON WRITES (copy the tone and sentence length; never their words about another company):\n${samples}\n` : ''}${resumeText ? `\nRESUME (for choices and short answers):\n${resumeText}\n` : ''}
 QUESTIONS:
 ${batch.map(describeQuestion).join('\n')}`,
       },

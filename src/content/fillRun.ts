@@ -12,7 +12,9 @@ import {
   findQuestions,
   findSubmitButton,
   problemWith,
+  profileField,
   readComboboxOptions,
+  keepable,
   reformat,
   reusable,
   rootsIn,
@@ -20,7 +22,7 @@ import {
   type FillContext,
   type Question,
 } from './formEngine';
-import type { AskQuestion, AskRequest, AskResponse, FillProfile, SavedAnswer } from './profileTypes';
+import type { AskQuestion, AskRequest, AskResponse, FillProfile, ProfileField, SavedAnswer } from './profileTypes';
 
 export type Item = { q: Question; note?: string };
 export interface Report {
@@ -69,7 +71,7 @@ export interface Outcome {
   filled: number;
   written: number;
   /** `once`: an answer the user can give one time and Hirivo can reuse on every form. */
-  left: { label: string; note?: string; required: boolean; once?: boolean; kind?: string; options?: string[] }[];
+  left: { label: string; note?: string; required: boolean; once?: boolean; kind?: string; options?: string[]; field?: ProfileField }[];
   needs?: string;
   url?: string; // where the application really is, with status 'follow'
   error?: string;
@@ -209,7 +211,7 @@ async function attachFiles(report: Report, input: FillInput, withAi: boolean) {
   if (report.resume !== 'attached') {
     const file = await input.helpers.resume();
     if (!file) report.resume = 'missing';
-    else if (attachResume(file, inputs.filter((i) => i !== cover))) report.resume = 'attached';
+    else if (resumeInput(inputs.filter((i) => i !== cover))?.files?.length || attachResume(file, inputs.filter((i) => i !== cover))) report.resume = 'attached';
   }
   if (cover && report.coverLetter !== 'attached') {
     const file = withAi ? await input.helpers.coverLetter(input.job) : undefined;
@@ -322,6 +324,7 @@ export interface ApplyOptions {
   pressing?: () => Promise<boolean>; // asked before each press: counts it, so a page reload can't lead to a third, and says no after Pause
   report: Report;
   maxMs?: number;
+  approved?: boolean; // the user read the page and pressed Submit on the card: send it as it stands
 }
 
 /** Gives a file that was just attached up to 30 seconds to reach the form. */
@@ -331,14 +334,14 @@ async function stillUploading(): Promise<boolean> {
   return /uploading\b/i.test(pageWords());
 }
 
-export async function applyThrough(input: FillInput, { submit, presses, pressing, report, maxMs = 230_000 }: ApplyOptions): Promise<Outcome> {
+export async function applyThrough(input: FillInput, { submit, presses, pressing, report, maxMs = 230_000, approved }: ApplyOptions): Promise<Outcome> {
   const started = Date.now();
   let before = 0; // answers on the steps already behind us
   if (succeeded()) return { status: 'submitted', filled: 0, written: 0, left: [] };
   const elsewhere = await reachForm();
   if (elsewhere) return elsewhere;
 
-  const open = (q: Question, note?: string): Outcome['left'][number] => ({ label: q.label, note, required: Boolean(q.required), once: reusable(q.label, input.job.company), kind: q.kind, options: q.options.slice(0, 60) });
+  const open = (q: Question, note?: string): Outcome['left'][number] => ({ label: q.label, note, required: Boolean(q.required), once: reusable(q.label, input.job.company), kind: q.kind, options: q.options.slice(0, 60), field: q.field });
   const outcome = (status: Outcome['status'], needs?: string): Outcome => {
     const left: Outcome['left'] = report.left.map((i) => open(i.q, i.note));
     // Never sent without the resume, even when the form would allow it.
@@ -357,10 +360,12 @@ export async function applyThrough(input: FillInput, { submit, presses, pressing
 
   const seen = new WeakSet<Element>();
   for (let step = 0; step < 12; step++) {
-    await fillPage(report, input, { withAi: true, seen });
+    // Approved as it stands: nothing on this step is rewritten after the user has read it.
+    await fillPage(report, input, { withAi: !approved || step > 0, seen });
     if (input.helpers.stopped?.()) return outcome('paused');
     const stop = blocked();
     if (stop) return stop;
+    if (approved && step > 0) return outcome('ready'); // a new step they haven't seen yet
     if (Date.now() - started > maxMs) return outcome('needs-you', 'Finish the form');
 
     const send = findSubmitButton();
@@ -414,15 +419,31 @@ export async function applyThrough(input: FillInput, { submit, presses, pressing
   return outcome('needs-you', 'Finish the form');
 }
 
-// ---------- remembering what the user answers ----------
+// ---------- learning from what the user types ----------
 
-/** The answers the user has typed to questions Hirivo left them, worth keeping for the next form. */
-export function answersToRemember(report: Report, company: string): SavedAnswer[] {
-  const now = findQuestions();
-  return report.left.flatMap(({ q }) => {
-    if (!reusable(q.label, company)) return [];
-    const live = q.els[0]?.isConnected ? q : now.find((n) => key(n) === key(q));
-    const value = live && currentAnswer({ ...live, options: live.options.length ? live.options : q.options });
-    return value && [value].flat().join('').length <= 1500 ? [{ label: q.label, value }] : [];
+/** What every question held when Hirivo was done with the page: anything different later is the user's. */
+export const answersNow = () => new Map(findQuestions().map((q) => [key(q), currentAnswer(q)]));
+
+const same = (a: string | string[] | undefined, b: string | string[] | undefined) => [a ?? ''].flat().join('|').trim() === [b ?? ''].flat().join('|').trim();
+const PROSE_MIN = 80;
+
+/**
+ * What to keep from this form: every question the user answered or changed themselves. Personal
+ * questions, agreements and ID numbers never are; a text about one company is kept only as an
+ * example of how they write.
+ */
+export function answersToRemember(report: Report, company: string, touched: (q: Question) => boolean, before: Map<string, string | string[] | undefined>): SavedAnswer[] {
+  const known = new Map([...report.profile, ...report.ai, ...report.left].map((i) => [key(i.q), i.q]));
+  const filled = new Set([...report.profile, ...report.ai].map((i) => key(i.q)));
+  return findQuestions().flatMap((q): SavedAnswer[] => {
+    if (!touched(q)) return [];
+    const was = known.get(key(q));
+    const value = currentAnswer({ ...q, options: q.options.length ? q.options : was?.options || [] });
+    if (!value?.length || same(value, before.get(key(q)))) return [];
+    const length = [value].flat().join('').length;
+    if (length > 3000 || !keepable(q.label)) return [];
+    const long = q.kind === 'textarea' && length >= PROSE_MIN;
+    if (!reusable(q.label, company)) return long ? [{ label: q.label, value, example: company || 'one company' }] : [];
+    return [{ label: q.label, value, ...(filled.has(key(q)) ? { corrected: true } : {}), ...(typeof value === 'string' && q.kind !== 'textarea' && profileField(q) ? { field: profileField(q) } : {}) }];
   });
 }

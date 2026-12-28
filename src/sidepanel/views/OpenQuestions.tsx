@@ -27,7 +27,7 @@ function Ask({ q }: { q: HeldUp }) {
   const many = q.kind === 'checkboxes';
   const save = async (answer: string | string[]) => {
     if (!answer.length) return;
-    await rememberAnswers([{ label: q.label, value: answer }]);
+    await rememberAnswers([{ label: q.label, value: answer, field: q.field }]);
     const resumed = await resumeAnswered();
     const on = Boolean((await getSettings()).autopilot?.enabled);
     if (resumed && on) await startAutopilot();

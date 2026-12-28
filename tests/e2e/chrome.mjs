@@ -46,10 +46,10 @@ export const errorsOf = (c) => c.events
   .map((e) => e.params.exceptionDetails?.exception?.description || e.params.args.map((a) => a.value ?? a.description).join(' '));
 
 /** Runs `fn` against the loaded extension, then removes the profile. */
-export async function withExtension(port, fn) {
+export async function withExtension(port, fn, switches = []) {
   const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => fs.existsSync(p));
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hirivo-chrome-'));
-  const chrome = spawn(CHROME, ['--headless=new', '--disable-blink-features=AutomationControlled', `--user-agent=${UA}`, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--enable-unsafe-extension-debugging', '--window-size=420,900', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
+  const chrome = spawn(CHROME, ['--headless=new', '--disable-blink-features=AutomationControlled', `--user-agent=${UA}`, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--enable-unsafe-extension-debugging', '--window-size=420,900', ...(process.env.CI ? ['--no-sandbox'] : []), ...switches, 'about:blank'], { stdio: 'ignore' });
   const targets = () => fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json(), () => []);
   try {
     const version = await until(() => fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json(), () => null));

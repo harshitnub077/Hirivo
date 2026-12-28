@@ -1,5 +1,5 @@
 // The Autopilot queue: jobs the user handed over, one row each, with a readable log of every step.
-import { db, type AutopilotJob } from '../../db';
+import { db, type AutopilotJob, type OpenAsk } from '../../db';
 import { getSettings, patchSettings } from '../../db/settings';
 
 /** Same id scheme as the side panel's jobIdFor, so Autopilot and Analyze share one job record. */
@@ -15,7 +15,7 @@ export function jobIdOf(url: string): string {
 }
 
 /** What Automation may do until the user changes it in Settings. */
-export const AUTOMATION_DEFAULTS = { enabled: false, sendEmails: true, submitForms: true, peoplePerCompany: 2, linkedinNotes: true, autoApply: false, minScore: 60, watch: true };
+export const AUTOMATION_DEFAULTS = { enabled: false, sendEmails: true, autoSubmit: false, peoplePerCompany: 2, linkedinNotes: true, autoApply: false, minScore: 60, watch: true };
 
 export async function enqueue(jobs: { url: string; title: string; company: string }[], { force = false, auto = false, solo = false } = {}): Promise<number> {
   const now = Date.now();
@@ -44,6 +44,8 @@ export async function enqueue(jobs: { url: string; title: string; company: strin
       force,
       auto: auto || undefined,
       solo: solo || undefined,
+      // The form Hirivo left open for this job, so trying again doesn't open a second one.
+      watchTab: existing?.tabId,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     });
@@ -51,6 +53,12 @@ export async function enqueue(jobs: { url: string; title: string; company: strin
   }
   return added;
 }
+
+/** What the row says while a filled form waits for the user's yes. */
+export const READY = 'Ready to submit';
+type Left = { label: string; kind?: string; options?: string[]; once?: boolean; field?: OpenAsk['field'] };
+/** The questions left on a form that one answer settles for every form. */
+export const asksOf = (left: Left[]): OpenAsk[] => left.filter((l) => l.once).map((l) => ({ label: l.label, kind: l.kind || 'text', options: l.options || [], ...(l.field ? { field: l.field } : {}) }));
 
 export async function logStep(id: string, text: string, tone: AutopilotJob['steps'][number]['tone'] = 'neutral', patch: Partial<AutopilotJob> = {}) {
   const row = await db.autopilot.get(id);
@@ -68,17 +76,23 @@ export async function requeueStale(now = Date.now()) {
   for (const j of stale) await setJob(j.id, { status: 'queued', stage: undefined });
 }
 
+/** Applications that may stand open waiting for the user before Hirivo stops opening more by itself. */
+export const MAX_READY = 8;
+
 /** The next job to work on: the ones the user handed over before the ones Hirivo took by itself. While paused, only jobs the user asked for since. */
 export async function nextQueued() {
   const on = Boolean((await getSettings()).autopilot?.enabled);
-  const waiting = (await db.autopilot.where('status').equals('queued').toArray()).filter((j) => on || j.solo);
+  // Filled forms stay open until the user says yes or no. With enough of them waiting, only what the user asks for goes on.
+  const full = (await db.autopilot.where('status').equals('needs-you').filter((j) => Boolean(j.ready && j.tabId !== undefined)).count()) >= MAX_READY;
+  const waiting = (await db.autopilot.where('status').equals('queued').toArray()).filter((j) => (on || j.solo) && !(full && j.auto));
   return waiting.sort((a, b) => Number(Boolean(a.auto)) - Number(Boolean(b.auto)) || a.createdAt - b.createdAt)[0];
 }
 
 /** May Hirivo still act on this job? Asked before every email and every Submit, so Pause means now. */
 export async function mayAct(id: string): Promise<boolean> {
-  if ((await getSettings()).autopilot?.enabled) return true;
-  return Boolean((await db.autopilot.get(id))?.solo);
+  const job = await db.autopilot.get(id);
+  if (job?.declined) return false;
+  return Boolean((await getSettings()).autopilot?.enabled || job?.solo);
 }
 
 /** Pause: nothing more is sent or submitted, for any job. Unfinished ones wait in the queue. */

@@ -102,11 +102,11 @@ export function makeShow(started = Date.now()) {
 }
 
 /** Afterwards: the first question left for the user, in view and marked, so they can start right there. */
-export async function pointTo(q: Question | undefined) {
+export async function pointTo(q: Question | undefined, tag = 'This one is yours') {
   const box = q?.els[0]?.isConnected ? boxFor(q) : undefined;
   if (!box || !onScreen()) return clearRing();
   box.scrollIntoView({ block: 'center', behavior: calm() ? 'instant' : 'smooth' });
   await pause(500);
-  point(box, 'This one is yours', true);
+  point(box, tag, true);
   setTimeout(clearRing, 4000);
 }

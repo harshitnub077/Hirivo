@@ -13,7 +13,7 @@ import type { AutopilotJob, DiscoveredJob } from '../../src/db';
 const NOW = new Date(2026, 9, 24, 15).getTime();
 const job = (id: string, over: Partial<DiscoveredJob> = {}): DiscoveredJob => ({ id, source: 'linkedin', sourceLabel: 'LinkedIn', kind: 'job', title: 'Backend Engineer Intern', company: `Co ${id}`, location: 'Bengaluru', remote: false, url: `https://www.linkedin.com/jobs/view/${id}/`, tags: [], score: 70, matchReasons: [], status: 'new', firstSeenAt: NOW, ...over });
 const queued = (id: string, over: Partial<AutopilotJob> = {}): AutopilotJob => ({ id: `linkedin:${id}`, url: '', title: '', company: `Co ${id}`, status: 'done', steps: [], emailed: [], createdAt: NOW - 3_600_000, updatedAt: NOW, ...over });
-const on = (over = {}) => ({ autopilot: { enabled: true, sendEmails: true, submitForms: true, peoplePerCompany: 3, autoApply: true, ...over } });
+const on = (over = {}) => ({ autopilot: { enabled: true, sendEmails: true, autoSubmit: true, peoplePerCompany: 3, autoApply: true, ...over } });
 
 describe('which new matches Autopilot takes', () => {
   it('only when turned on, at or above the score, best first', () => {

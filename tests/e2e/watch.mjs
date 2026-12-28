@@ -16,7 +16,7 @@ await withExtension(Number(process.env.PORT || 9391), async ({ page, put, rows, 
     setupDone: true, autoFillForms: true, userFullName: 'Test Student', userEmail: 'test.student@example.com', userPhone: '+91 90000 00000', preferredLocation: 'Bengaluru, Karnataka', country: 'India', authorizedCountries: 'India',
     degree: 'B.Tech, Computer Science', graduationYear: '2028', linkedinUrl: 'https://www.linkedin.com/in/example', githubUrl: 'https://github.com/example', userCollege: 'IIT Roorkee', willingToRelocate: 'yes',
   });
-  const job = async (id, over = {}) => put('autopilot', id, { url, title: 'AI Intern', company: 'Example Co', status: 'working', solo: true, stage: 'Researching people', steps: [{ at: Date.now(), text: 'Read “AI Intern” at Example Co.', tone: 'ok' }, { at: Date.now(), text: 'Company site: example.com. No scam signs.', tone: 'ok' }], emailed: [], createdAt: Date.now(), updatedAt: Date.now(), ...over });
+  const job = async (id, over = {}) => put('autopilot', id, { url, title: 'AI Intern', company: 'Example Co', status: 'working', solo: true, stage: 'Checking the company', steps: [{ at: Date.now(), text: 'Read “AI Intern” at Example Co.', tone: 'ok' }, { at: Date.now(), text: 'Company site: example.com. No scam signs.', tone: 'ok' }], emailed: [], createdAt: Date.now(), updatedAt: Date.now(), ...over });
   const send = (m) => page.run(`chrome.runtime.sendMessage(${JSON.stringify(m)})`);
   await job('w1');
   await send({ action: 'AP_START', show: true });
@@ -29,8 +29,8 @@ await withExtension(Number(process.env.PORT || 9391), async ({ page, put, rows, 
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 1180, height: 780, deviceScaleFactor: 1, mobile: false });
   const card = () => tab.run(`document.getElementById('hirivo-fill-report')?.shadowRoot.querySelector('.card')?.innerText || ''`).catch(() => '');
   const shot = async (name) => shots && fs.writeFileSync(`${shots}/${name}.png`, Buffer.from((await tab.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-  const early = await until(async () => /Write to hiring people/.test(await card()) && card()).catch(card);
-  check(/Researching people/.test(early), 'the card says what happens before the form');
+  const early = await until(async () => /Check the company/.test(await card()) && card()).catch(card);
+  check(/Submit, when you say so/.test(early), 'the card says what happens before the form');
   check(!(await tab.run(`[...document.querySelectorAll('input[type=text],input[type=email]')].some((i) => i.value)`)), 'the form waits for its turn');
   await shot('1-research');
 
@@ -57,7 +57,7 @@ await withExtension(Number(process.env.PORT || 9391), async ({ page, put, rows, 
   check(seen.partial > 0, 'text is typed out');
   check(seen.panel.size >= 2, 'the side panel can follow it', `${seen.panel.size} updates`);
   check(result.filled >= 5 && result.status !== 'failed', 'the form is filled', `${result.filled} answers, ${Math.round((Date.now() - at) / 1000)} s, ${result.status}`);
-  check(/Nothing has been submitted/.test(await card()), 'the card says nothing was submitted');
+  check(/Don’t submit/.test(await card()), 'the card asks before anything is submitted');
 
   // Another job, paused half-way from the card.
   await job('w2', { status: 'working', stage: 'Filling in the application' });
