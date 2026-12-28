@@ -4,7 +4,9 @@
 // networkMessages.ts, email in networkEmail.ts. Nothing here clicks or sends on LinkedIn.
 import { strFromU8, unzipSync } from 'fflate';
 import { db, type DiscoveredJob, type LinkedInConnection, type UserSettings } from '../db';
+import { atsPosting } from './autopilot/details';
 import { companyKey } from './companyName';
+import { linkedInPosting } from './discover/sources/linkedin';
 import { roleRelevance } from './contactLadder';
 import { splitHeadline, type PagePerson } from './contacts/ownConnections';
 import { parseCsv } from './csv';
@@ -110,6 +112,7 @@ export interface NetworkPerson {
   role: string; // the job of theirs that matters here
   group: NetworkGroup;
   opening?: DiscoveredJob; // a job at their company that is in the user's matches
+  openings?: DiscoveredJob[]; // all of them, the best first
   score: number;
 }
 
@@ -139,17 +142,22 @@ export function currentRoles(position: string): string[] {
 
 /** Founders and hiring people the user knows, plus anyone at a company with an opening they want. */
 export function rankNetwork(people: LinkedInConnection[], openings: DiscoveredJob[], wantedTitle: string, done: Set<string>): NetworkPerson[] {
-  const byCompany = new Map<string, DiscoveredJob>();
-  for (const j of [...openings].sort((a, b) => b.score - a.score)) {
+  const byCompany = new Map<string, DiscoveredJob[]>();
+  // One they already applied to comes first: a word from someone inside helps most right then.
+  // Then what they are looking for: an internship before a job at the same company.
+  const intern = /\bintern/i.test(wantedTitle);
+  const fits = (j: DiscoveredJob) => Number(intern && Boolean(j.internship || /\bintern/i.test(j.title)));
+  for (const j of [...openings].sort((a, b) => Number(b.status === 'applied') - Number(a.status === 'applied') || fits(b) - fits(a) || b.score - a.score)) {
     const k = companyKey(j.company);
-    if (k.length > 1 && j.scamLevel !== 'risk' && !byCompany.has(k)) byCompany.set(k, j);
+    if (k.length > 1 && j.scamLevel !== 'risk') byCompany.set(k, [...(byCompany.get(k) || []), j].slice(0, 8));
   }
   const out = new Map<string, NetworkPerson>();
   for (const person of people) {
     const key = profileKey(person);
     const roles = currentRoles(person.position);
     if (!person.fullName || !roles.length || NO_COMPANY.test(person.company.trim()) || done.has(key)) continue;
-    const opening = person.company ? byCompany.get(companyKey(person.company)) : undefined;
+    const theirs = person.company ? byCompany.get(companyKey(person.company)) : undefined;
+    const opening = theirs?.[0];
     const title = opening?.title || wantedTitle;
     const kind = (role: string): NetworkGroup | null => {
       const audience = NOT_HIRING.test(role) ? 'team' : audienceOf({ role, tier: 3 });
@@ -160,7 +168,7 @@ export function rankNetwork(people: LinkedInConnection[], openings: DiscoveredJo
     const group = kind(role) ?? (opening ? 'insider' : null);
     if (!group) continue;
     const score = (opening ? 100 + opening.score / 10 : 0) + { founder: 40, manager: 35, recruiter: 30, insider: 0 }[group] + roleRelevance(role, title).score / 10 + (person.lastTalked ? 6 : 0) + (person.email ? 3 : 0);
-    out.set(key, { key, person, role, group, opening, score });
+    out.set(key, { key, person, role, group, opening, openings: theirs, score });
   }
   return [...out.values()].sort((a, b) => b.score - a.score || a.person.fullName.localeCompare(b.person.fullName));
 }
@@ -206,4 +214,14 @@ export const skipPerson = (p: NetworkPerson, settings: UserSettings) => saveHand
 async function saveHandled(p: NetworkPerson, note: string, jobTitle: string, status: 'sent' | 'skipped', by: 'dm' | 'email' = 'dm') {
   const jobId = jobIdForPerson(p.key);
   await db.linkedinTasks.put({ id: `${jobId}|${by}`, jobId, company: p.person.company, jobTitle, name: p.person.fullName, role: p.role, profileUrl: p.key, note, audience: 'connection', status, createdAt: Date.now(), doneAt: Date.now() });
+}
+
+const postings = new Map<string, string>();
+/** The whole job description, for a message about it: what is saved, or read once from the public posting (LinkedIn signed out). */
+export async function fullDescription(job: DiscoveredJob): Promise<string | undefined> {
+  if (job.posting?.description) return job.posting.description;
+  if (postings.has(job.id)) return postings.get(job.id);
+  const read = await (job.source === 'linkedin' ? linkedInPosting(job.url) : atsPosting(job.url)).catch(() => null);
+  if (read?.description) postings.set(job.id, read.description);
+  return read?.description;
 }

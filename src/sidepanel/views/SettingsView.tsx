@@ -5,6 +5,8 @@ import { db, ResumeFact, ResumeRecord, UserSettings, VoiceProfile } from '../../
 import { patchSettings } from '../../db/settings';
 import { buildProfile, saveProfile as saveResumeProfile } from '../../services/resumeImport';
 import { calibrateVoiceProfile } from '../../services/voiceFingerprint';
+import { OpenQuestions } from './OpenQuestions';
+import { SavedAnswersList } from './SavedAnswers';
 import type { GoTo } from '../App';
 import { Callout, Field, Segmented } from '../ui';
 import { AiKeys } from './AiKeys';
@@ -309,6 +311,9 @@ export function SettingsView({ page, onPage, settings, resume, facts, voiceProfi
           Answer diversity questions (gender, race, veteran, disability) with “Decline to self-identify”. Off: Fill leaves them for you.
         </label>
         <button className="btn primary" onClick={saveAnswers}>Save answers</button>
+        <div className="divider" />
+        <OpenQuestions max={50} />
+        <SavedAnswersList />
       </>)}
       {page === 'app' && (<>
         <Segmented

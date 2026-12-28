@@ -18,6 +18,9 @@ import { searchInternshala } from './sources/internshala';
 import { searchUnstop } from './sources/unstop';
 import { searchIndeed, searchNaukri } from './sources/portals';
 import { searchInternLists, searchRemoteJobs, searchSmartRecruiters, searchStartupBoards, searchTheHub, searchWorkable, STARTUP_BOARDS } from './sources/world';
+import { FEED_COUNT, searchFeeds } from './sources/feeds';
+import { searchWeb, WEB_COUNT } from './sources/web';
+import { learnFromJobs, searchCompanyBoards, SEED_BOARDS } from '../companyBoards';
 import { regionOf } from './region';
 import { SourceBlocked, type MatchProfile, type RawJob, type SearchHost } from './types';
 
@@ -50,12 +53,15 @@ export const SOURCES: Source[] = [
   { id: 'indeed', label: 'Indeed', site: 'https://in.indeed.com', every: 3 * HOUR, needsHost: true, fetch: (p, h) => searchIndeed(p, h!) },
   { id: 'internshala', label: 'Internshala', site: 'https://internshala.com', every: 3 * HOUR, needsHost: true, fetch: (p, h) => searchInternshala(p, h!) },
   { id: 'unstop', label: 'Unstop', site: 'https://unstop.com', every: 6 * HOUR, needsHost: true, fetch: (p, h) => searchUnstop(p, h!) },
+  { id: 'boards', label: 'Companies’ own boards', site: 'https://jobs.ashbyhq.com', every: 2 * HOUR, needsHost: true, fetch: (p, h) => searchCompanyBoards(p, h!) },
   { id: 'startups', label: `${STARTUP_BOARDS.length} investors’ startup boards`, site: 'https://jobs.accel.com/jobs', every: 8 * HOUR, atMostEvery: 6 * HOUR, needsHost: true, fetch: (p, h) => searchStartupBoards(p, h!) },
   { id: 'workable', label: 'Workable', site: 'https://jobs.workable.com', every: 6 * HOUR, atMostEvery: 3 * HOUR, needsHost: true, fetch: (p, h) => searchWorkable(p, h!) },
   { id: 'smartrecruiters', label: 'SmartRecruiters', site: 'https://jobs.smartrecruiters.com', every: 6 * HOUR, atMostEvery: 3 * HOUR, needsHost: true, fetch: (p, h) => searchSmartRecruiters(p, h!) },
   { id: 'remotejobs', label: 'RemoteJobs.org', site: 'https://remotejobs.org', every: 6 * HOUR, atMostEvery: 3 * HOUR, needsHost: true, remoteOnly: true, fetch: (p, h) => searchRemoteJobs(p, h!) },
   { id: 'github', label: 'Student internship lists', site: 'https://github.com/speedyapply/2027-AI-College-Jobs/blob/main/INTERN_INTL.md', every: 12 * HOUR, atMostEvery: 6 * HOUR, needsHost: true, internshipsOnly: true, fetch: (p, h) => searchInternLists(p, h!) },
   { id: 'thehub', label: 'The Hub (Nordic startups)', site: 'https://thehub.io', every: 12 * HOUR, atMostEvery: 6 * HOUR, needsHost: true, remoteOnly: true, fetch: (p, h) => searchTheHub(p, h!) },
+  { id: 'feeds', label: `${FEED_COUNT} small remote-job sites`, site: 'https://weworkremotely.com', every: 6 * HOUR, atMostEvery: 3 * HOUR, needsHost: true, remoteOnly: true, fetch: (_p, h) => searchFeeds(h!) },
+  { id: 'web', label: 'Posts and articles', site: 'https://bsky.app', every: 4 * HOUR, atMostEvery: 2 * HOUR, needsHost: true, fetch: (p, h) => searchWeb(p, h!) },
   { id: 'hn', label: 'HN Who is hiring', site: 'https://news.ycombinator.com', every: 12 * HOUR, fetch: () => fetchHn() },
   { id: 'remotive', label: 'Remotive', site: 'https://remotive.com', every: 6 * HOUR, remoteOnly: true, fetch: () => fetchRemotive() },
   { id: 'remoteok', label: 'Remote OK', site: 'https://remoteok.com', every: 6 * HOUR, remoteOnly: true, fetch: () => fetchRemoteOk() },
@@ -64,8 +70,9 @@ export const SOURCES: Source[] = [
   { id: 'arbeitnow', label: 'Arbeitnow', site: 'https://www.arbeitnow.com', every: 6 * HOUR, remoteOnly: true, fetch: () => fetchArbeitnow() },
 ];
 
-/** How many separate sites a search asks. */
-export const SITE_COUNT = SOURCES.filter((s) => s.site).length - 1 + STARTUP_BOARDS.length;
+/** How many separate job sites a search asks, and how many companies' own boards it starts with. */
+export const SITE_COUNT = SOURCES.filter((s) => s.site && !['startups', 'feeds', 'web', 'boards'].includes(s.id)).length + STARTUP_BOARDS.length + FEED_COUNT + WEB_COUNT;
+export const BOARD_COUNT = SEED_BOARDS.length;
 
 async function fetchWatchlistRoles(): Promise<RawJob[]> {
   const companies = await db.watchlist.toArray();
@@ -204,7 +211,7 @@ export interface DiscoverResult {
 
 // Which copy of a duplicated job to keep: the company's own board first, then the copy with the
 // clearest way to apply (LinkedIn links out to company sites; Internshala and Naukri apply in place).
-const SOURCE_RANK: Partial<Record<JobSource, number>> = { watchlist: 0, yc: 0, startups: 1, linkedin: 1, workable: 2, smartrecruiters: 2, internshala: 2, naukri: 3, indeed: 4, unstop: 5, hn: 6 };
+const SOURCE_RANK: Partial<Record<JobSource, number>> = { watchlist: 0, boards: 0, yc: 0, startups: 1, linkedin: 1, workable: 2, smartrecruiters: 2, internshala: 2, naukri: 3, indeed: 4, unstop: 5, hn: 6 };
 const rankOf = (s: JobSource) => SOURCE_RANK[s] ?? 7;
 
 function toRow(raw: RawJob, result: { score: number; reasons: string[]; distanceKm?: number }, prev: DiscoveredJob | undefined, now: number, scope: string): DiscoveredJob {
@@ -314,6 +321,8 @@ export async function runDiscover({ force = false, host, only, onProgress }: { f
   await Promise.all(
     usable.map(async (src) => {
       const raws = await loadSource(src, profile, force, host);
+      // Every link to a company's own board teaches Hirivo that company.
+      if (src.id !== 'boards') await learnFromJobs(raws).catch(() => undefined);
       // One at a time: two sites saving together could both keep their copy of the same job.
       saving = saving.then(() => ingest(raws));
       await saving;

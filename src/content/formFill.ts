@@ -4,7 +4,7 @@
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 export const SUCCESS_TEXT =
-  /thank(?:s| you) for (?:applying|your application|submitting your application)|(?:your )?application (?:has been |was )?(?:successfully )?(?:submitted|received)|we(?:'ve| have) received your application/i;
+  /thank(?:s| you) for (?:applying|your application|submitting your application)|(?:your )?application (?:has been |was |is )?(?:successfully )?(?:submitted|received|sent|complete\b)|we(?:'ve|’ve| have) (?:successfully )?received your application|successfully applied/i;
 
 export function describe(el: Field): string {
   const id = el.id;
@@ -39,16 +39,50 @@ export function base64ToFile(b64: string, name: string, type: string): File {
   return new File([bytes], name, { type });
 }
 
-export function attachResume(file: File): boolean {
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
-  const target =
-    inputs.find((i) => /resume|cv\b|curriculum/.test(describe(i)) && !/cover/.test(describe(i))) ||
-    (inputs.length === 1 && !/cover/.test(describe(inputs[0])) ? inputs[0] : undefined);
-  if (!target || (target.files && target.files.length > 0)) return false;
+const isCover = (i: HTMLInputElement) => /cover/.test(`${describe(i)} ${i.closest('div')?.textContent?.slice(0, 200).toLowerCase() || ''}`) && !/resume|curriculum/.test(describe(i));
+
+/** The empty upload box for a cover letter, if the form has one. */
+export const coverLetterInput = (inputs: HTMLInputElement[]) => inputs.find((i) => isCover(i) && !i.files?.length);
+
+export function putFile(target: HTMLInputElement, file: File) {
   const transfer = new DataTransfer();
   transfer.items.add(file);
   target.files = transfer.files;
-  target.dispatchEvent(new Event('input', { bubbles: true }));
-  target.dispatchEvent(new Event('change', { bubbles: true }));
+  target.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  target.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+}
+
+/** The element and everything around it, out through web components. */
+function around(el: Element): Element[] {
+  const path: Element[] = [];
+  for (let n: Node | null = el; n && path.length < 14; n = n.parentNode || (n as ShadowRoot).host || null) if (n instanceof Element) path.push(n);
+  return path;
+}
+
+/** What the page says about one upload box: its own names, and the part of the page that belongs to it alone. */
+function boxText(input: HTMLInputElement, inputs: HTMLInputElement[]): string {
+  const others = new Set(inputs.filter((i) => i !== input).flatMap(around));
+  const own = around(input).filter((e) => !others.has(e) && !/^(form|body|html)$/i.test(e.tagName));
+  return `${describe(input)} ${own.map((e) => `${e.tagName.replace(/-/g, ' ')} ${(e.textContent || '').slice(0, 200)}`).join(' ')}`.toLowerCase();
+}
+
+const RESUME = /\bresum[eé]|\bcv\b|curriculum/;
+const OTHER_FILE = /cover|photo|picture|image|avatar|portfolio|transcript|certificate|work sample|marksheet/;
+/** "Apply with resume" and "Autofill from resume" boxes read the file to fill the form, over what is already there. */
+const READS_FILE = /autofill|auto-fill|apply with|easy apply|pre-?fill|parse/;
+const onlyPictures = (i: HTMLInputElement) => !!i.accept && i.accept.split(',').every((t) => /^\s*(?:image\/|\.(?:bmp|gif|jfif|jpe?g|png|tiff?|webp|heic|svg)\s*$)/i.test(t));
+
+/** The box a resume goes in, if the form has one. */
+export function resumeInput(inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'))): HTMLInputElement | undefined {
+  const boxes = inputs.filter((i) => !onlyPictures(i)).map((i) => ({ i, name: describe(i), text: boxText(i, inputs) }));
+  const named = boxes.filter((b) => (RESUME.test(b.name) && !/cover/.test(b.name)) || (RESUME.test(b.text) && !OTHER_FILE.test(b.name)));
+  const best = named.find((b) => RESUME.test(b.name) && !READS_FILE.test(b.text)) || named.find((b) => !READS_FILE.test(b.text)) || named[0];
+  return best?.i || (boxes.length === 1 && !OTHER_FILE.test(boxes[0].name) ? boxes[0].i : undefined);
+}
+
+export function attachResume(file: File, inputs?: HTMLInputElement[]): boolean {
+  const target = resumeInput(inputs);
+  if (!target || (target.files && target.files.length > 0)) return false;
+  putFile(target, file);
   return true;
 }

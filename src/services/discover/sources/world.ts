@@ -5,6 +5,7 @@ import type { MatchProfile, RawJob, SearchHost } from '../types';
 import { SourceBlocked } from '../types';
 import { htmlToText } from '../hn';
 import { INTERN_WORDS, sleep } from './common';
+import { regionOf } from '../region';
 
 const INTERN = /\bintern(?:ship)?s?\b|trainee|working student|werkstudent|praktik|\bstage\b|co-?op\b/i;
 const isIntern = (title: string) => INTERN.test(title) || INTERN_WORDS.test(title);
@@ -243,8 +244,34 @@ export function parseInternList(md: string, now = Date.now()): RawJob[] {
   }
   return out;
 }
+/** The other big list students keep (every season's internships, as data). */
+const DATA_LIST = 'https://raw.githubusercontent.com/vanshb03/Summer2027-Internships/dev/.github/scripts/listings.json';
+export function parseInternData(text: string): RawJob[] {
+  return (JSON.parse(text) as any[])
+    .filter((j) => j.active && j.is_visible !== false && j.url && j.title && j.company_name)
+    .map((j) => {
+      const places: string[] = j.locations || [];
+      return {
+        source: 'github' as const,
+        sourceId: j.id,
+        sourceLabel: 'Student internship list',
+        title: j.title,
+        company: j.company_name,
+        location: places.slice(0, 4).join('; '),
+        remote: places.some((l) => /remote/i.test(l)),
+        url: j.url,
+        postedAt: j.date_posted ? j.date_posted * 1000 : undefined,
+        tags: [],
+        internship: true,
+      };
+    });
+}
 export const searchInternLists = (_p: MatchProfile, host: SearchHost) =>
-  each(LISTS, 2, async (repo) => parseInternList((await getText(host, `https://raw.githubusercontent.com/speedyapply/${repo}/main/INTERN_INTL.md`)) || ''));
+  each([...LISTS.map((repo) => ({ url: `https://raw.githubusercontent.com/speedyapply/${repo}/main/INTERN_INTL.md`, read: (t: string) => parseInternList(t) })), { url: DATA_LIST, read: parseInternData }], 2, async ({ url, read }) => {
+    const text = await getText(host, url);
+    // The whole list is thousands of rows, nearly all in the US: keep what can be taken from India.
+    return text ? read(text).filter((j) => regionOf(j).openTo !== 'limited') : [];
+  });
 
 // ---- The Hub: startups in Denmark, Sweden, Norway, Finland and beyond ----
 

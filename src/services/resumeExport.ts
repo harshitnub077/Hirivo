@@ -73,11 +73,11 @@ function para(text: string, opts: { bold?: boolean; size?: number; color?: strin
   return `<w:p>${pPr}<w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}<w:t xml:space="preserve">${esc(text)}</w:t></w:r></w:p>`;
 }
 
-export function toDocx(d: ResumeDoc): Uint8Array {
+export function toDocx(d: ResumeDoc | { name: string; contact: string[]; paragraphs: string[] }): Uint8Array {
   const heading = (t: string) => para(t.toUpperCase(), { bold: true, size: 20, color: '0A714B', after: 60 });
-  const body = [
-    para(d.name, { bold: true, size: 36, after: 40 }),
-    para(d.contact.join('  ·  '), { size: 18, color: '555555', after: 200 }),
+  const top = [para(d.name, { bold: true, size: 36, after: 40 }), para(d.contact.join('  ·  '), { size: 18, color: '555555', after: 200 })];
+  const body = 'paragraphs' in d ? [...top, ...d.paragraphs.map((p) => para(p, { size: 22, after: 160 }))].join('') : [
+    ...top,
     d.summary ? para(d.summary, { size: 21, after: 200 }) : '',
     heading(d.highlightsTitle),
     ...d.highlights.map((h) => para(`•\t${h}`, { size: 21, indent: true, after: 60 })),

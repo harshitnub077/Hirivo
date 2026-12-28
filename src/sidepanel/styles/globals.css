@@ -1560,6 +1560,8 @@ article.track > .track-main { width: 100%; }
 .tile-num { font-size: 32px; font-weight: 640; line-height: 1.2; letter-spacing: -0.035em; }
 .tile-num .num { letter-spacing: inherit; }
 .hero-status { display: flex; align-items: flex-start; gap: 8px; color: var(--ink-2); font-size: 13px; }
+.now-on { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: var(--well); }
+.now-on .progress { border-radius: 99px; }
 .live { flex-shrink: 0; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--brand); animation: live 1.8s var(--ease-in-out) infinite; }
 @keyframes live { 50% { box-shadow: 0 0 0 5px var(--brand-soft); } }
 .confirm { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line-strong); }
@@ -1615,7 +1617,7 @@ article.track > .track-main { width: 100%; }
 .lines > div > svg.lucide { width: 14px; height: 14px; margin-top: 2.5px; color: var(--muted); }
 .lines .why { color: var(--ink-2); }
 .lines .why > svg.lucide { color: var(--brand); }
-.match .actions { gap: 4px; margin: 0 -4px -4px 0; }
+.match .actions { flex-wrap: wrap; gap: 4px; margin: 0 -4px -4px 0; }
 .match.ghost { gap: 14px; animation: none; }
 .match.ghost:hover { background: none; }
 .match.ghost .skeleton { display: block; height: 10px; }
@@ -1624,6 +1626,13 @@ article.track > .track-main { width: 100%; }
 /* One lead's details: hiring person, company, posts, job. */
 .match .chev { transition: transform var(--t) var(--ease); }
 .match [aria-expanded='true'] .chev { transform: rotate(180deg); }
+.need { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.need select { width: auto; max-width: 74%; }
+.need dl { display: flex; flex-direction: column; gap: 5px; margin: 0; font-size: 13px; }
+.need dl:empty { display: none; }
+.need dl > div { display: grid; grid-template-columns: 76px 1fr; gap: 8px; }
+.need dt { color: var(--muted); }
+.need dd { margin: 0; color: var(--ink-2); text-wrap: pretty; }
 .joburl a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .joburl a { color: var(--muted); }
 .lead { display: flex; flex-direction: column; gap: 14px; padding: 14px; margin-top: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
@@ -1902,3 +1911,7 @@ textarea.grows { field-sizing: content; min-height: 120px; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* One question, its context and its answer, stacked: labels here are whole sentences. */
+.ask-once { flex-direction: column; align-items: stretch; gap: 6px; }
+.ask-once .row > :is(input, select) { flex: 1; min-width: 0; }

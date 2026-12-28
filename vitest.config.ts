@@ -17,5 +17,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/unit/**/*.test.ts'],
     setupFiles: ['tests/setup.ts'],
+    // The saved real forms are large (one has a 3,000-option list): about 3 s each, more on a busy machine.
+    testTimeout: 20_000,
   },
 });

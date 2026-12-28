@@ -105,12 +105,34 @@ describe('the message', () => {
   const nina = { person: person('Nina Das', 'Software Engineer', 'Nimbus Labs Pvt. Ltd.'), group: 'insider' as const, opening: opening('Nimbus Labs') };
   it('gives each person several, all naming the real opening and one resume fact', () => {
     const all = write(nina);
-    expect(all.map((v) => v.id)).toEqual(['refer', 'team', 'who', 'short']);
-    expect(new Set(all.map((v) => v.text)).size).toBe(4);
+    expect(all.map((v) => v.id)).toEqual(['refer', 'who', 'team']);
+    expect(new Set(all.map((v) => v.text)).size).toBe(3);
     for (const v of all) expect(v.text).toMatch(/^Hi Nina,[\s\S]*Nimbus Labs[\s\S]*AI\/ML Intern role|AI\/ML Intern role[\s\S]*Nimbus Labs/);
     expect(all[0].text).toContain('I built a retrieval chatbot in Python used by 400 students.');
-    expect(all[1].text).toContain("Since you're a software engineer at Nimbus Labs");
     expect(all.map((v) => v.text + v.email).join()).not.toMatch(/undefined|Pvt|\[FACT|null|\{/);
+  });
+  const post = (title: string, description: string, over = {}) => ({ ...nina, opening: opening('Nimbus Labs', title, { posting: { readAt: 1, description }, ...over } as Partial<DiscoveredJob>) });
+  const words = (s: string) => s.split(/\s+/).length;
+  it('says what this job needs and only the resume lines that answer it', () => {
+    const more = [...facts, { id: 'FACT-02', claim: 'Cut checkout page load time 38% by moving to React Server Components', category: 'METRIC', verified: true }] as unknown as ResumeFact[];
+    const set = { ...settings, skills: ['Python', 'React'], userCollege: 'IIT Roorkee', degree: 'B.Tech, Computer Science', graduationYear: '2099', earliestStart: '2 weeks', githubUrl: 'https://github.com/a' } as UserSettings;
+    const [ml] = versionsFor(post('AI/ML Intern', 'About us\n• Build and evaluate retrieval pipelines over our support documents\n• Communication skills'), set, more);
+    expect(ml.text).toContain('The post asks for someone to build and evaluate retrieval pipelines over your support documents.');
+    expect(ml.text).toContain('retrieval chatbot');
+    expect(ml.text).not.toContain('checkout');
+    expect(ml.text).toContain("I'm studying B.Tech in Computer Science at IIT Roorkee and graduate in 2099.");
+    const [web] = versionsFor(post('Frontend Intern', '• Improve the performance of our web app in React'), set, more);
+    expect(web.text).toContain('checkout');
+    const [other] = versionsFor(post('Marketing Intern', '• Plan and write social media campaigns for launches'), set, more);
+    expect(other.text).toContain('social media campaigns');
+    expect(other.text).not.toMatch(/checkout|chatbot/); // nothing related, so nothing claimed
+    for (const v of [ml, web]) for (const t of [v.text, v.email]) expect(words(t)).toBeGreaterThan(60), expect(words(t)).toBeLessThan(135);
+    expect(words(versionsFor(post('AI/ML Intern', '• Build retrieval pipelines'), set, more, { length: 'brief' })[0].text)).toBeLessThan(50);
+  });
+  it('knows when the user has already applied, and puts that job first', () => {
+    const [p] = rankNetwork([person('Nina Das', 'Software Engineer', 'Nimbus Labs')], [opening('Nimbus Labs', 'ML Intern', { id: 'a', score: 90 }), opening('Nimbus Labs', 'AI Intern', { id: 'b', score: 60, status: 'applied' })], 'AI Intern', new Set());
+    expect([p.opening?.id, p.openings?.map((o) => o.id)]).toEqual(['b', ['b', 'a']]);
+    expect(versionsFor(p, settings, facts)[0].text).toContain("I've applied for the AI Intern role at Nimbus Labs.");
   });
   it('claims no opening, date or shared past the file does not show', () => {
     const [ask] = versionsFor({ person: { ...person('Priya Shah', 'Founder', 'Acme'), connectedOn: '' }, group: 'founder' }, settings, []);

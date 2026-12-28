@@ -1,19 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowRight, Briefcase, ChevronRight, GraduationCap, Pause, Play, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Briefcase, ChevronRight, Eye, GraduationCap, Pause, Play, ShieldCheck } from 'lucide-react';
 import { db, type UserSettings } from '../../db';
 import { patchSettings } from '../../db/settings';
 import { MAX_PER_DAY, pickAutoMatches } from '../../services/autopilot/auto';
-import { handToAutopilot, startAutopilot } from '../../services/autopilot/client';
+import { allowAnySite, canReadAnySite, handToAutopilot, pauseAutopilot, startAutopilot, watchWork } from '../../services/autopilot/client';
 import { linkedInFirst, spread } from '../../services/discover';
 import type { JobKind } from '../../services/discover/roles';
 import { gmailConnected } from '../../services/gmail';
 import { type TrackerInput, type TrackerRow } from '../../services/tracker';
 import type { GoTo } from '../App';
 import { Callout, CountUp, Progress, timeAgo } from '../ui';
-import { AUTOMATION_DEFAULTS } from './AutopilotViews';
+import { AUTOMATION_DEFAULTS, RoutineAgreements } from './AutopilotViews';
 import { KIND_LABEL, ofKind, searchCovers, shownKind } from './KindFilter';
 import { MatchRow } from './MatchesView';
+import { OpenQuestions } from './OpenQuestions';
 import { PageBar, type PageBarProps } from './PageBar';
 import { TrackerItem } from './TrackerView';
 import { progressText, progressValue, useSearch } from './useSearch';
@@ -32,6 +33,8 @@ function Tile({ kind, icon, n, covered, onOpen }: { kind: JobKind; icon: React.R
 /** Is it working, what did it find, and what needs me? */
 export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { settings: UserSettings; work: TrackerInput; rows: TrackerRow[]; ready: boolean; pageBar: PageBarProps; goTo: GoTo }) {
   const [confirming, setConfirming] = useState(false);
+  const [anySite, setAnySite] = useState(true);
+  useEffect(() => void canReadAnySite().then(setAnySite), [confirming]);
   const ap = { ...AUTOMATION_DEFAULTS, ...settings.autopilot };
   const on = ap.enabled;
   const limit = Math.min(ap.dailyLimit || MAX_PER_DAY, MAX_PER_DAY);
@@ -40,9 +43,12 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
 
   const kind = shownKind(settings);
   const best = spread(fresh.filter(ofKind(kind)));
-  const needs = rows.filter((r) => r.stage === 'needs-you');
+  // One that only waits for an answer is under “Answer once” already.
+  const needs = rows.filter((r) => r.stage === 'needs-you' && !(r.need?.kind === 'form' && r.auto?.asksOnly && !r.auto.tabId));
   const working = rows.find((r) => r.auto?.status === 'working');
+  const solo = !on && Boolean(working?.auto?.solo); // one job the user handed over while paused
   const queued = rows.filter((r) => r.auto?.status === 'queued').length;
+  const next = rows.find((r) => r.auto?.startsAt && r.auto.startsAt > Date.now());
   const messages = work.outreach.length;
   const replies = work.outreach.filter((o) => o.status === 'REPLIED').length;
   const applied = rows.filter((r) => r.applied).length;
@@ -53,22 +59,22 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
     await patchSettings({ autopilot });
     setConfirming(false);
     const picks = pickAutoMatches(fresh, work.autopilot, { autopilot });
-    await (picks.length ? handToAutopilot(picks.map((j) => ({ url: j.url, title: j.title, company: j.company })), { auto: true }) : startAutopilot());
+    await (picks.length ? handToAutopilot(picks.map((j) => ({ url: j.url, title: j.title, company: j.company })), { auto: true }) : startAutopilot(true));
     // Look for new jobs now, unless that was just done. The timer covers the rest of the day.
     if (!running && !(run?.finishedAt && !run.error && run.found > 0 && Date.now() - run.finishedAt < 10 * 60_000)) await search();
   };
-  const pause = () => patchSettings({ autopilot: { ...ap, enabled: false } });
+  const pause = () => pauseAutopilot();
 
-  const title = !ready ? 'Finish setting up' : on ? (running ? 'Searching for you' : working || queued ? 'Applying for you' : 'Watching for new jobs') : messages || applied ? 'Paused' : 'Ready when you are';
+  const title = !ready ? 'Finish setting up' : solo ? 'Applying to one job' : on ? (working || queued ? 'Applying for you' : running ? 'Searching for you' : 'Watching for new jobs') : messages || applied ? 'Paused' : 'Ready when you are';
   const status = !ready
     ? 'A few things are missing before Hirivo can work for you.'
-    : running
+    : working
+      ? [queued ? `${queued} more waiting.` : '', running ? progressText(run) : ''].filter(Boolean).join(' ')
+      : running
       ? progressText(run)
       : on
-        ? working
-          ? `${working.company}: ${working.summary.charAt(0).toLowerCase() + working.summary.slice(1)}`
-          : queued
-            ? 'Writing to hiring people and filling in applications, one company at a time.'
+        ? queued
+            ? next ? `Next: ${next.company}, at ${new Date(next.auto!.startsAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. A short wait between companies keeps it looking like a person.` : `${queued} waiting. Hirivo works on one company at a time.`
             : !loaded
               ? ''
               : !run?.finishedAt || run.error
@@ -91,7 +97,7 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
             <button className="btn primary lg" onClick={() => goTo('setup')}>
               Finish setup <ArrowRight />
             </button>
-          ) : on ? (
+          ) : on || solo ? (
             <button className="btn lg" onClick={pause}>
               <Pause /> Pause
             </button>
@@ -101,10 +107,27 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
             </button>
           ) : null}
         </div>
-        <p className="hero-status" aria-live="polite">
+        <p className="hero-status" aria-live="polite" hidden={!status}>
           {status}{' '}
           {on && ready && loaded && !running && !working && !queued && <button className="linklike" onClick={run?.found === 0 ? () => goTo('matches') : search}>{run?.found === 0 ? 'Change the search' : 'Search now'}</button>}
         </p>
+        {working && (
+          <div className="now-on" aria-live="polite">
+            <div className="row">
+              <div className="grow">
+                <div className="h2 truncate">{working.company} <span className="muted">{working.title}</span></div>
+                <div className="small muted truncate">{working.auto!.progress?.now ? `Answering: ${working.auto!.progress.now}` : `${working.auto!.stage || 'Starting'}…`}</div>
+              </div>
+              {working.auto!.watchTab !== undefined && <button className="btn sm" onClick={() => watchWork(working.auto!.watchTab!)}><Eye /> Watch</button>}
+            </div>
+            {working.auto!.progress && working.auto!.progress.total > 0 && (
+              <>
+                <Progress value={(working.auto!.progress.done / working.auto!.progress.total) * 100} label="Questions answered" />
+                <span className="small muted num">{working.auto!.progress.done} of {working.auto!.progress.total} answered</span>
+              </>
+            )}
+          </div>
+        )}
         {on && searchError && <Callout tone="caution">{searchError}</Callout>}
 
         {confirming && (
@@ -118,9 +141,11 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
                   {!ap.sendEmails ? 'Not send emails (turned off in Settings → Automation).' : gmail ? <>Email founders and hiring people from <b>{gmail.email}</b> with your resume, without asking each time.</> : <>Not send emails yet: Gmail isn't connected. <button className="linklike" onClick={() => goTo('settings', 'gmail')}>Connect it</button></>}
                 </span>
               </li>
-              <li className={ap.submitForms ? 'ok' : 'neutral'}><ShieldCheck /><span>{ap.submitForms ? 'Fill and submit applications on company sites. It stops for consent boxes, CAPTCHAs and questions only you can answer.' : 'Fill applications and leave Submit to you.'}</span></li>
+              <li className={ap.submitForms ? 'ok' : 'neutral'}><ShieldCheck /><span>{ap.submitForms ? 'Fill and submit applications, every step of the form. It stops for CAPTCHAs, sign-ins and questions only you can answer, and asks you each question once. You can watch each one in its tab and pause at any point.' : 'Fill applications and leave Submit to you.'}</span></li>
               <li className="ok"><ShieldCheck /><span>Write LinkedIn notes for you to send. It never acts on LinkedIn.</span></li>
+              {!anySite && <li className="neutral"><ShieldCheck /><span>Skip forms on companies’ own websites, because it can’t open those yet. <button className="linklike" onClick={async () => setAnySite(await allowAnySite())}>Allow it</button></span></li>}
             </ul>
+            {ap.submitForms && <RoutineAgreements settings={settings} />}
             <div className="row">
               <button className="btn primary" onClick={start}>
                 <Play /> Start now
@@ -146,6 +171,8 @@ export function HomeView({ settings, work, rows, ready, pageBar, goTo }: { setti
           Gmail signed out, so emails are on hold. <button className="linklike" onClick={() => goTo('settings', 'gmail')}>Reconnect</button>
         </Callout>
       )}
+
+      <OpenQuestions />
 
       {needs.length > 0 && (
         <section className="part">

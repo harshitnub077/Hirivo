@@ -103,7 +103,7 @@ describe('LinkedIn notes', () => {
   it('fits LinkedIn\'s 200 characters, uses the first name and the most relevant fact', () => {
     const note = linkedInNote({ name: 'Priya Sharma', audience: 'recruiter', company: 'Razorpay', jobTitle: 'Backend Engineer', facts, jobText: 'payments API latency Redis' });
     expect(note.length).toBeLessThanOrEqual(NOTE_LIMIT);
-    expect(note).toMatch(/^Hi Priya, I've applied for the Backend Engineer role at Razorpay\. I cut p99 latency/);
+    expect(note).toMatch(/^Hi Priya, I'm applying for the Backend Engineer role at Razorpay\. I cut p99 latency/);
     expect(note).not.toMatch(/IIT|FACT-/);
   });
   it('drops the fact, then shortens the title, to stay within the limit', () => {

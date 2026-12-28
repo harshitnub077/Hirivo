@@ -106,7 +106,7 @@ describe('Autopilot, start to finish', () => {
     expect(row.emailed).toHaveLength(2);
     expect((await db.outreach.toArray()).every((o) => o.autopilot && o.gmailThreadId)).toBe(true);
     expect((await db.discovered.get('yc:x'))?.status).toBe('applied');
-    expect(host.apply).toHaveBeenCalledWith('https://job-boards.greenhouse.io/acme/jobs/123', true, true);
+    expect(host.apply).toHaveBeenCalledWith('https://job-boards.greenhouse.io/acme/jobs/123', true, true, expect.any(String));
     expect(row.steps.map((s) => s.text).join(' | ')).toMatch(/Read “Backend Engineer” at Acme.*Company site: acme.com.*Sent to .*Submitted/);
   });
 
@@ -145,7 +145,7 @@ describe('Autopilot, start to finish', () => {
   it('applies to a LinkedIn job on the company’s own board when it is there', async () => {
     network();
     const { row, host } = await run('https://www.linkedin.com/jobs/view/backend-engineer-at-acme-4040404040/');
-    expect(host.apply).toHaveBeenCalledWith(GH_URL, true, true);
+    expect(host.apply).toHaveBeenCalledWith(GH_URL, true, true, expect.any(String));
     expect(host.readPage).not.toHaveBeenCalled(); // never a LinkedIn tab
     expect(row).toMatchObject({ status: 'done', url: GH_URL });
     expect(row.steps.map((s) => s.text).join(' | ')).toMatch(/Found it on Acme’s own Greenhouse board/);
@@ -185,9 +185,9 @@ describe('pacing', () => {
     await enqueue([{ url: GH_URL, title: 'Backend Engineer', company: 'Acme' }, { url: 'https://job-boards.greenhouse.io/acme/jobs/124', title: 'Backend Engineer', company: 'Acme' }]);
     const h = fakeHost();
     await runQueue(h.host);
-    const waits = (h.host.sleep as any).mock.calls.map((c: number[]) => c[0]).filter((ms: number) => ms >= 60_000);
-    expect(waits).toHaveLength(1);
-    expect(waits[0]).toBeLessThanOrEqual(180_000);
+    const waited = (h.host.sleep as any).mock.calls.reduce((n: number, c: number[]) => n + c[0], 0);
+    expect(waited).toBeGreaterThanOrEqual(60_000); // one gap, waited out in short steps
+    expect(waited).toBeLessThanOrEqual(180_000);
   });
 });
 

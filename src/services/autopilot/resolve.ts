@@ -1,7 +1,11 @@
 // A job found on LinkedIn, Naukri, Indeed or another portal is often also on the company's own
 // Greenhouse, Lever or Ashby board, where Hirivo can fill and submit the form. This finds that copy
 // by trying the company's likely board names and matching the role title.
+import { db, type BoardAts } from '../../db';
 import { fetchRoles, type AtsType } from '../atsFeeds';
+import { readBoard } from '../companyBoards';
+import { companyKey } from '../companyName';
+import { browserSearchHost } from '../discover/host';
 
 const SUFFIX = /\b(?:private|pvt|limited|ltd|llp|inc|incorporated|corp(?:oration)?|co|company|technologies|technology|tech|labs?|software|solutions|services|systems|india|global|group|hq)\b\.?/gi;
 
@@ -36,7 +40,7 @@ export function sameRole(a: string, b: string): boolean {
 }
 
 export interface ResolvedPosting {
-  ats: AtsType;
+  ats: BoardAts;
   slug: string;
   url: string;
   title: string;
@@ -44,6 +48,13 @@ export interface ResolvedPosting {
 
 /** The same job on the company's own board, or null. At most 4 names × 3 boards are tried. */
 export async function resolveCompanyPosting(company: string, title: string): Promise<ResolvedPosting | null> {
+  // A board Hirivo has already learned for this company beats guessing its name.
+  const host = browserSearchHost();
+  const known = host ? (await db.boards.toArray()).filter((b) => b.name && companyKey(b.name) === companyKey(company)) : [];
+  for (const { ats, slug, name } of known) {
+    const match = (await readBoard({ ats, slug }, host!, name).catch(() => null))?.find((r) => sameRole(r.title, title));
+    if (match) return { ats, slug, url: match.url, title: match.title };
+  }
   for (const slug of boardSlugs(company)) {
     for (const ats of ['greenhouse', 'lever', 'ashby'] as AtsType[]) {
       const roles = await fetchRoles({ ats, slug }).catch(() => null);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Check, ChevronDown, Copy, ExternalLink, ListChecks, Play, RefreshCw, RotateCcw } from 'lucide-react';
 import { db, type LinkedInTask, type OutreachRecord, type UserSettings } from '../../db';
-import { handToAutopilot } from '../../services/autopilot/client';
+import { finishForm, handToAutopilot, watchWork } from '../../services/autopilot/client';
 import { setJobStatus } from '../../services/discover';
 import { draftFollowupInThread, draftOpenUrl, pollGmailReplies } from '../../services/gmail';
 import { dueFollowupStage, FOLLOWUP_DAYS, followupText, gmailComposeUrl, markFollowupSent, openUrl, setOutreachStatus } from '../../services/outreach';
@@ -27,13 +27,12 @@ const GROUPS: { title: string; has: (s: Stage) => boolean }[] = [
   { title: 'Closed', has: (s) => s === 'closed' },
 ];
 
+/** Opens the application with everything filled in again, so only what needs the user is left. */
 async function openForm(row: TrackerRow) {
-  if (row.auto?.tabId !== undefined) {
-    const tab = await chrome.tabs.update(row.auto.tabId, { active: true }).catch(() => undefined);
-    if (tab) return;
-  }
+  if (row.auto && row.need?.kind === 'form' && typeof chrome !== 'undefined' && chrome.runtime?.id) return void finishForm(row.auto.id);
   if (row.url) await openUrl(row.url);
 }
+const onPortal = (row: TrackerRow) => /^Apply (?:on|at)\b/.test(row.auto?.needs || '');
 
 async function gotReply(m: OutreachRecord) {
   const first = (await db.outreach.where('status').equals('REPLIED').count()) === 0;
@@ -76,13 +75,15 @@ export function TrackerItem({ row, settings }: { row: TrackerRow; settings: User
 
   const action =
     need?.kind === 'form' ? (
-      <button className="btn sm strong" onClick={() => openForm(row)}>Finish</button>
+      <button className="btn sm strong" onClick={() => openForm(row)}>{onPortal(row) ? 'Apply' : 'Finish'}</button>
     ) : need?.kind === 'followup' ? (
       <button className="btn sm strong" onClick={() => followUp(need.message)}>{copied === need.message.id ? 'Copied' : need.message.channel === 'linkedin' ? 'Copy it' : 'Follow up'}</button>
     ) : need?.kind === 'note' ? (
       <button className="btn sm strong" onClick={() => setOpen(true)}>See note</button>
     ) : need?.kind === 'submit' ? (
       <button className="btn sm strong" onClick={() => setJobStatus(row.opened!.id, 'applied')}><Check /> I did</button>
+    ) : row.auto?.status === 'working' && row.auto.watchTab !== undefined ? (
+      <button className="btn sm" onClick={() => watchWork(row.auto!.watchTab!)}>Watch</button>
     ) : null;
 
   return (
@@ -141,7 +142,7 @@ export function TrackerItem({ row, settings }: { row: TrackerRow; settings: User
           )}
 
           <div className="row wrap" style={{ gap: 6 }}>
-            {row.url && <button className="btn sm" onClick={() => openForm(row)}><ExternalLink /> Open job</button>}
+            {row.url && <button className="btn sm" onClick={() => openUrl(row.url!)}><ExternalLink /> Open job</button>}
             {row.auto && (row.auto.status === 'skipped' || row.auto.status === 'failed') && (
               <button className="btn sm" onClick={() => handToAutopilot([{ url: row.auto!.url, title: row.title, company: row.company }], { force: row.auto!.status === 'skipped' })}>
                 {row.auto.status === 'skipped' ? <><Play /> Run anyway</> : <><RotateCcw /> Try again</>}

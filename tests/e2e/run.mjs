@@ -426,7 +426,7 @@ try {
     await ev(BG, String.raw`chrome.tabs.query({ url: ${JSON.stringify(JOB.replace(/\?.*$/, '') + '*')} }).then(t => chrome.tabs.update(t.find(x => !/hirivo_e2e|\/(apply|application)/.test(x.url)).id, { active: true })).then(() => true)`);
     await sleep(1500);
     await openJob();
-    await click('Let Hirivo handle it');
+    await click('Apply for me');
     let row;
     for (let i = 0; i < 480; i++) {
       await sleep(1000);

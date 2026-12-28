@@ -18,11 +18,19 @@ export async function seedDemo() {
     search: { jobType: location.search.includes('internonly') ? 'internship' : 'both', workModes: ['remote'], experience: 'fresher', city: '', scope: 'india', radiusKm: 25, postedWithinDays: 7 },
     autopilot: { enabled: location.search.includes('on'), sendEmails: true, submitForms: true, peoplePerCompany: 2, autoApply: true, dailyLimit: 40 },
     suggestedRoles: [{ title: 'Frontend Engineer', keywords: ['frontend', 'react'], level: 'entry', why: 'React performance work.' }],
-    skills: ['react', 'typescript', 'node.js', 'postgresql'],
+    skills: ['Python', 'PyTorch', 'React', 'TypeScript', 'SQL'],
+    userCollege: 'Riverside Institute of Technology',
+    degree: 'B.Tech, Computer Science',
+    graduationYear: '2028',
+    earliestStart: '2 weeks',
+    availableMonths: 6,
+    githubUrl: 'https://github.com/example',
     locationPreference: 'india',
   });
   await db.facts.bulkPut([
     { id: 'FACT-01', category: 'METRIC', claim: 'Cut checkout page load time 38% by moving to React Server Components', sourceSnippet: '', verified: true },
+    { id: 'FACT-03', category: 'PROJECT', claim: 'Built a retrieval chatbot in Python that answers questions from 1,200 course notes', sourceSnippet: '', verified: true },
+    { id: 'FACT-04', category: 'METRIC', claim: 'Trained an image classifier in PyTorch that reached 94% accuracy', sourceSnippet: '', verified: true },
     { id: 'FACT-02', category: 'PROJECT', claim: 'Built an open-source UPI payment status tracker with 1.2k GitHub stars', sourceSnippet: '', verified: true },
   ]);
   await db.jobs.put({
@@ -98,8 +106,8 @@ export async function seedDemo() {
   ]);
   await db.discovered.bulkPut([
     match(1, 'AI/ML Intern', 'Nimbus Labs', 92, 3, { salary: '₹25,000/month', smallTeamReason: 'YC W25 · 14 people', posting: { readAt: now, description: 'Help us build and evaluate language-model features used by support teams.\n\nYou know Python and have shipped a project with an LLM.\n\nQuestions? Write to talent@nimbuslabs.example.', poster: { name: 'Tara Menon', role: 'Co-founder & CTO at Nimbus Labs', profileUrl: 'https://www.linkedin.com/in/example-1' }, companyUrl: 'https://www.linkedin.com/company/nimbus-labs/', applicants: '37 applicants', seniority: 'Internship', employment: 'Internship', industry: 'Software Development' } }),
-    match(2, 'Generative AI Intern', 'Orbit Health', 86, 9),
-    match(3, 'Machine Learning Intern, Search', 'Tessel', 81, 26, { salary: '₹20,000/month' }),
+    match(2, 'Generative AI Intern', 'Orbit Health', 86, 9, { posting: { readAt: now, description: 'What you will do\n• Fine-tune language models on de-identified clinical notes\n• Write tests\nWhat we look for\n• Experience with Python and PyTorch' } }),
+    match(3, 'Machine Learning Intern, Search', 'Tessel', 81, 26, { salary: '₹20,000/month', posting: { readAt: now, description: 'Responsibilities\n• Improve ranking models for product search in Python\n• Label and clean search data' } }),
     match(4, 'AI Research Intern', 'Quill & Co', 74, 50, { scamLevel: 'caution', scamNote: 'Contact email hr.quill@gmail.com is a personal address, not a company one.' }),
     match(5, 'AI Internship with Certificate', 'SkillRise Edu', 70, 5, { scamLevel: 'risk', scamNote: 'Asks you to pay: “certificate fee of Rs 1,499”. Real employers never charge candidates.' }),
     match(6, 'LLM Engineering Intern', 'Harbor AI', 78, 30, { status: 'applied', appliedAt: now - 3600_000 }),
@@ -113,12 +121,14 @@ export async function seedDemo() {
     match(14, 'Junior AI Engineer', 'Copperleaf Retail', 77, 22, { internship: false, matchReasons: ['Title matches “ai”', 'Junior-friendly title'] }),
     match(15, 'LLM Engineer', 'Quill & Co', 62, 45, { internship: false, matchReasons: ['Close to your role: “llm”'] }),
   ]);
+  await db.answers.bulkPut([{ id: 'portfolio of ml work', label: 'Link to your best ML project', value: 'https://github.com/aarav/rag-notes', savedAt: now }, { id: 'weekend', label: 'Can you join a weekend hackathon?', value: 'Yes', savedAt: now - day }]);
   const step = (min: number, text: string, tone: 'ok' | 'neutral' | 'caution' = 'ok') => ({ at: now - min * 60_000, text, tone });
   const auto = (id: string, company: string, title: string, status: 'needs-you' | 'working' | 'done', min: number, over: object = {}) => ({ id, url: `https://example.com/${id}`, title, company, status, steps: [step(min + 2, `Read “${title}” at ${company}.`), step(min + 1, 'No scam signs. Fit 78%.')], emailed: [], createdAt: now - min * 60_000, updatedAt: now - min * 60_000, ...over });
   await db.autopilot.bulkPut([
-    auto('demo-1', 'Paperkite', 'AI Intern', 'needs-you', 14, { needs: 'Tick the consent box, then press Submit' }),
+    auto('demo-1', 'Paperkite', 'AI Intern', 'needs-you', 14, { needs: 'Tick the consent box, then press Submit', asks: [{ label: 'How many hours a week can you work during term?', kind: 'text', options: [] }, { label: 'Do you have your own laptop?', kind: 'radio', options: ['Yes', 'No'] }] }),
+    auto('demo-3', 'Northlake Labs', 'Machine Learning Intern', 'needs-you', 25, { needs: 'Answer 1 required question, then press Submit', asksOnly: true, asks: [{ label: 'How many hours a week can you work during term?', kind: 'text', options: [] }] }),
     auto('linkedin:4400000006', 'Harbor AI', 'LLM Engineering Intern', 'done', 60, { applied: true, emailed: ['maya@harbor.example'] }),
-    ...(location.search.includes('on') ? [auto('demo-2', 'Finch', 'ML Intern', 'working', 1, { stage: 'Emailing Ishan Mehra' })] : []),
+    ...(location.search.includes('on') ? [auto('demo-2', 'Finch', 'ML Intern', 'working', 1, { stage: 'Filling in the application', watchTab: 1, progress: { done: 7, total: 14, now: 'Why do you want to work on this?' } })] : []),
   ]);
   await db.outreach.put({
     id: 'o3', jobId: 'linkedin:4400000006', companyName: 'Harbor AI', jobTitle: 'LLM Engineering Intern', recipientName: 'Maya Iyer', recipientEmail: 'maya@harbor.example', contactType: 'COLD_HIRING_MGR', channel: 'email',

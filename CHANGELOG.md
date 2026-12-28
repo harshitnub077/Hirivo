@@ -1,5 +1,41 @@
 # Changelog
 
+## 4.2.0
+
+**Filling applications**
+- Fills the whole form: every step, questions that only appear after an answer, web components, rich-text boxes, and dropdowns in a background tab.
+- Goes from a job page to its form, on hiring systems and, once you allow websites, on companies' own sites.
+- When a form refuses an answer, reads why, fixes it and tries once more. Submit is never pressed more than twice.
+- Asks you each question once. Your answer is kept on your computer, reused, and finishes the applications that were waiting for it.
+- You can let it accept two routine boxes: a privacy notice, and "my answers are true". Off until you turn it on.
+- Never types ID, bank or passport numbers. Leaves an answer to you when the employer asks for no AI.
+- Attaches a cover letter when the form takes one as a file.
+- **Shows its work.** The application opens in a tab where a card lists each step and a ring marks the field being answered, with a note on whether the answer came from your profile or was written from your resume. Text is typed out as you watch.
+- Counts down five seconds before it presses Submit, if you're looking at the page, so you can stop it.
+- Finds the resume box among several uploads, waits for the upload, and never submits a form without your resume.
+
+**Writing**
+- Picks the resume facts that fit each question and reads the whole job description.
+- Checks every answer for claims your resume doesn't back, stock phrases and repeated stories, and rewrites what fails.
+- **Connections messages are written for each job.** Hirivo reads the full posting, says what the company needs in one line, and adds only the resume lines that answer it. If nothing in your resume does, it says so and claims nothing. Medium (about 60 to 120 words) or Short (about 40).
+- Choose which opening to write about when a company has several. It knows when you've already applied.
+- LinkedIn notes no longer quote a resume line that has nothing to do with the job, or say you've applied when you may not have.
+
+**Search**
+- Reads the job boards of 388 companies directly, and adds every company it finds a link to.
+- Seven more remote-job sites, posts on Bluesky, Mastodon and Hacker News, and Indian fresher-job blogs.
+
+**Automation**
+- Starts by itself when Chrome opens, and takes matches left over from the day before.
+- Does the applications it can finish alone first. One summary notification instead of one per company.
+- Only Hirivo's own pages can ask it to send mail or open tabs.
+- Pause stops the job in hand at once. Before, it finished that job first.
+- **Apply for me** goes to the front of the line. While Hirivo is paused, it can do just that one job.
+- **Finish** opens the application with everything filled in again, instead of a blank form.
+- Waits between companies only after something was sent, and Home says who is next and when.
+- Home shows the application in progress, how many questions are answered, and a **Watch** button.
+- An application you submit yourself is marked as applied.
+
 ## 4.1.0
 
 **Search**

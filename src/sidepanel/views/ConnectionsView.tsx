@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Briefcase, Check, ChevronDown, Copy, ExternalLink, Mail, RefreshCw, ScanSearch, Send, Sparkles, Upload } from 'lucide-react';
+import { Briefcase, Check, ChevronDown, Copy, ExternalLink, Mail, RefreshCw, ScanSearch, Send, Upload } from 'lucide-react';
 import { db, type ResumeFact, type UserSettings } from '../../db';
+import { patchSettings } from '../../db/settings';
 import { MY_CONNECTIONS_PAGE, connectionsPageKind, myConnectionsSearchUrl, parseOwnConnections } from '../../services/contacts/ownConnections';
-import { addFromPage, article, DOWNLOAD_PAGE, handledPeople, markMessaged, profileKey, rankNetwork, readConnectionsFile, saveConnections, sentToday, skipPerson, wantedPhrase, withoutJob, type NetworkGroup, type NetworkPerson } from '../../services/network';
+import { addFromPage, article, DOWNLOAD_PAGE, handledPeople, markMessaged, profileKey, fullDescription, rankNetwork, readConnectionsFile, saveConnections, sentToday, skipPerson, wantedPhrase, withoutJob, type NetworkGroup, type NetworkPerson } from '../../services/network';
 import { EMAIL_SOURCE, findWorkEmail, isEmail, openInGmail, sendNow, setEmail } from '../../services/networkEmail';
-import { callCompany, callName, connectedSince, setAttached, versionsFor, writeFresh } from '../../services/networkMessages';
+import { callCompany, callName, connectedSince, matchFor, setAttached, versionsFor, writeFresh, type Length } from '../../services/networkMessages';
 import { openUrl } from '../../services/outreach';
 import type { GoTo } from '../App';
 import { grabActivePageHtml } from '../page';
@@ -94,7 +95,7 @@ function FillJobs({ missing, wanted, open, onDone }: { missing: number; wanted: 
 export function ConnectionsView({ settings, facts, goTo }: { settings: UserSettings; facts: ResumeFact[]; goTo: GoTo }) {
   const data = useLiveQuery(async () => ({
     people: await db.connections.toArray(),
-    openings: (await db.discovered.where('status').anyOf('new', 'saved').toArray()).filter((j) => j.kind !== 'company'),
+    openings: (await db.discovered.where('status').anyOf('new', 'saved', 'applying', 'applied').toArray()).filter((j) => j.kind !== 'company'),
     handled: await handledPeople(),
     today: await sentToday(),
     resume: (await db.resumeFiles.get('primary'))?.name,
@@ -113,7 +114,7 @@ export function ConnectionsView({ settings, facts, goTo }: { settings: UserSetti
     return (
       <div className="view">
         <h1 className="title">Connections</h1>
-        <p className="lede">Hirivo finds the founders, HR and managers you already know, and writes to each one about an internship.</p>
+        <p className="lede">Hirivo finds the founders, HR and managers you already know, and writes each one a message about the job at their company.</p>
         {message && <Callout tone={message.tone}>{message.text}</Callout>}
         <ol className="setup-steps">
           <li>Open <a href={DOWNLOAD_PAGE} onClick={(e) => (e.preventDefault(), openUrl(DOWNLOAD_PAGE))}>LinkedIn's download page</a> and tick <b>Connections</b>. Tick <b>Messages</b> too, and Hirivo knows who you've talked to. It reads only the dates.</li>
@@ -186,7 +187,7 @@ function Person({ open, onToggle, ...rest }: PersonProps & { open: boolean; onTo
         <span className="grow">
           <span className="h2 truncate">{person.fullName}</span>
           <span className="small muted truncate">{[role, callCompany(person.company)].filter(Boolean).join(' · ')}</span>
-          {opening && <span className="small good truncate hiring"><Briefcase aria-hidden="true" /> Hiring: {opening.title}</span>}
+          {opening && <span className="small good truncate hiring"><Briefcase aria-hidden="true" /> {opening.status === 'applied' ? 'You applied' : 'Hiring'}: {opening.title}</span>}
         </span>
         {person.email && <Mail size={14} className="muted" aria-label="Has an email" />}
         <ChevronDown className="chev" />
@@ -197,8 +198,19 @@ function Person({ open, onToggle, ...rest }: PersonProps & { open: boolean; onTo
 }
 
 /** Pick what to ask, adjust the words, and send it on LinkedIn or from Gmail. */
-function Write({ p, onNext, settings, facts, resume, goTo }: PersonProps) {
-  const { person, opening } = p;
+function Write({ p: listed, onNext, settings, facts, resume, goTo }: PersonProps) {
+  const { person } = listed;
+  const jobs = listed.openings ?? (listed.opening ? [listed.opening] : []);
+  const [jobId, setJobId] = useState(listed.opening?.id);
+  const picked = jobs.find((j) => j.id === jobId) ?? listed.opening;
+  // What the job asks for is in its full description, which most sites leave out of their lists.
+  const description = useLiveQuery(async () => (picked ? (await fullDescription(picked)) ?? '' : ''), [picked?.id]);
+  const p = useMemo(() => {
+    const opening = picked && description ? { ...picked, posting: { readAt: 0, ...picked.posting, description } } : picked;
+    return { ...listed, opening };
+  }, [listed, picked, description]);
+  const { opening } = p;
+  const length: Length = settings.messageLength ?? 'standard';
   const gmail = settings.gmail && !settings.gmail.needsReconnect ? settings.gmail : undefined;
   const [channel, setChannel] = useState<'text' | 'email'>(gmail && person.email ? 'email' : 'text');
   const [chosen, setChosen] = useState(0);
@@ -211,9 +223,10 @@ function Write({ p, onNext, settings, facts, resume, goTo }: PersonProps) {
   useEffect(() => setTo(person.email), [person.email]);
 
   const attached = !!gmail && !!resume && attach;
-  const versions = useMemo(() => versionsFor(p, settings, facts, { attached }), [p, settings, facts, attached]);
+  const versions = useMemo(() => versionsFor(p, settings, facts, { attached, length }), [p, settings, facts, attached, length]);
+  const match = useMemo(() => (opening ? matchFor(p, settings, facts) : undefined), [p, opening, settings, facts]);
   const v = versions[chosen] ?? versions[0];
-  const key = `${channel}:${v.id}`;
+  const key = `${channel}:${length}:${opening?.id ?? ''}:${v.id}`;
   const body = edits[key] ?? v[channel];
   const subject = edits[`subject:${v.id}`] ?? v.subject;
   const edit = (k: string, value: string) => setEdits((e) => ({ ...e, [k]: value }));
@@ -241,9 +254,34 @@ function Write({ p, onNext, settings, facts, resume, goTo }: PersonProps) {
   return (
     <div className="track-body fade-in">
       {(person.headline || known) && <p className="small muted">{[person.headline && `“${person.headline}”`, known && `${known}.`].filter(Boolean).join(' ')}</p>}
+      {opening && match && (
+        <div className="need">
+          <div className="row between">
+            {jobs.length > 1 ? (
+              <select value={opening.id} aria-label="Which job" onChange={(e) => setJobId(e.target.value)}>{jobs.map((j) => <option key={j.id} value={j.id}>{j.title}{j.status === 'applied' ? ' (applied)' : ''}</option>)}</select>
+            ) : (
+              <span className="h2">{opening.title}</span>
+            )}
+            <button className="linklike small" onClick={() => openUrl(opening.url)}>See the job</button>
+          </div>
+          <dl>
+            {(match.asksFor || match.skills.length > 0) && <div><dt>They need</dt><dd>{match.asksFor ? match.asksFor[0].toUpperCase() + match.asksFor.slice(1) : match.skills.join(', ')}</dd></div>}
+            {match.facts[0] ? <div><dt>You have</dt><dd>{match.facts[0]}</dd></div> : match.skills.length > 0 && match.asksFor ? <div><dt>You have</dt><dd>{match.skills.join(', ')}</dd></div> : null}
+          </dl>
+          {description === undefined ? <p className="small muted">Reading the job…</p> : !match.facts.length && !match.skills.length && <p className="small muted">{match.asksFor ? 'Nothing in your resume answers this, so the message makes no claim about it. Add a line of your own if you have done something close.' : 'This listing doesn’t say what they need. Open the job and add a line about it.'}</p>}
+        </div>
+      )}
       <Segmented label="Send by" value={channel} onChange={(c) => (setChannel(c), setOpened(null), setNotice(null))} options={[{ value: 'text', label: 'LinkedIn' }, { value: 'email', label: 'Email' }]} />
-      <div className="row wrap" style={{ gap: 6 }} role="group" aria-label="What to ask">
-        {versions.map((x, i) => <button key={x.id} type="button" className={`chip${x === v ? ' on' : ''}`} aria-pressed={x === v} onClick={() => setChosen(i)}>{x.label}</button>)}
+      <div className="grid-2">
+        <Field label="What to say">
+          <select value={v.id} onChange={(e) => setChosen(versions.findIndex((x) => x.id === e.target.value))}>{versions.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+        </Field>
+        <Field label="Length">
+          <select value={length} onChange={(e) => patchSettings({ messageLength: e.target.value as Length })}>
+            <option value="standard">Medium</option>
+            <option value="brief">Short</option>
+          </select>
+        </Field>
       </div>
 
       {channel === 'email' && (
@@ -266,6 +304,13 @@ function Write({ p, onNext, settings, facts, resume, goTo }: PersonProps) {
       )}
 
       <textarea className="grows" rows={10} value={body} onChange={(e) => edit(key, e.target.value)} aria-label={`${channel === 'email' ? 'Email' : 'Message'} to ${person.fullName}`} />
+      <div className="row between small muted">
+        <span className="num">{body.split(/\s+/).filter(Boolean).length} words</span>
+        <span className="row" style={{ gap: 12 }}>
+          {edits[key] !== undefined && <button className="linklike small" onClick={() => setEdits(({ [key]: _, ...others }) => others)}>Undo changes</button>}
+          {hasKey && <button className="linklike small" disabled={!!busy} onClick={() => run('ai', async () => edit(key, await writeFresh(p, v, channel, settings, facts, length)))}>{busy === 'ai' ? 'Writing…' : 'Rewrite with AI'}</button>}
+        </span>
+      </div>
       {channel === 'email' && gmail && resume && (
         <label className="row small" style={{ gap: 8 }}>
           <input
@@ -296,6 +341,8 @@ function Write({ p, onNext, settings, facts, resume, goTo }: PersonProps) {
             {opened ? <Check /> : <Copy />} {opened ? 'Copied, profile open' : 'Copy and open profile'}
           </button>
           {opened && <button className="btn sm primary" onClick={async () => (onNext(), await markMessaged(p, body, settings))}>I sent it</button>}
+          <span className="spacer" />
+          <button className="btn sm ghost" onClick={async () => (onNext(), await skipPerson(p, settings))}>Skip</button>
         </div>
       ) : (
         <div className="row wrap" style={{ gap: 6 }}>
@@ -307,14 +354,10 @@ function Write({ p, onNext, settings, facts, resume, goTo }: PersonProps) {
           })}>{busy === 'send' ? <RefreshCw className="spin" /> : <Send />} Send from Gmail</button>}
           <button className={`btn sm${gmail || opened ? '' : ' primary'}`} disabled={!!busy || !isEmail(to)} onClick={() => run('open', async () => (await saveAddress(), setOpened(await openInGmail(mail))))}>{busy === 'open' ? <RefreshCw className="spin" /> : <Mail />} Open in Gmail</button>
           {opened && <button className="btn sm primary" disabled={!!busy} onClick={() => run('open', () => sent(opened))}>I sent it</button>}
+          <span className="spacer" />
+          <button className="btn sm ghost" onClick={async () => (onNext(), await skipPerson(p, settings))}>Skip</button>
         </div>
       )}
-      <div className="row wrap" style={{ gap: 6 }}>
-        {hasKey && <button className="btn sm ghost" disabled={!!busy} onClick={() => run('ai', async () => edit(key, await writeFresh(p, v, channel, settings, facts)))}>{busy === 'ai' ? <RefreshCw className="spin" /> : <Sparkles />} Rewrite with AI</button>}
-        {edits[key] !== undefined && <button className="btn sm ghost" onClick={() => setEdits(({ [key]: _, ...others }) => others)}>Undo changes</button>}
-        {opening && <button className="btn sm ghost" onClick={() => openUrl(opening.url)}><ExternalLink /> See the job</button>}
-        <button className="btn sm ghost" onClick={async () => (onNext(), await skipPerson(p, settings))}>Skip</button>
-      </div>
       <p className="small muted">
         {channel === 'text' ? (
           opened ? 'Check that they still work there, then Message → paste → Send.' : 'Read it before you send it. People change jobs, so check their profile.'

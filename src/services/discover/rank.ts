@@ -17,7 +17,7 @@ const INDIA_SOURCES = new Set(['naukri', 'internshala', 'unstop']);
 const SEARCHED = new Set(['linkedin', 'naukri', 'indeed', 'internshala', 'unstop']);
 
 // Openings read straight from companies' own hiring pages: still open, so up to a month old is fine.
-const STILL_OPEN = new Set(['startups', 'workable', 'smartrecruiters', 'remotejobs', 'github', 'thehub']);
+const STILL_OPEN = new Set(['startups', 'workable', 'smartrecruiters', 'remotejobs', 'github', 'thehub', 'boards']);
 const isHybrid = (job: Pick<RawJob, 'location'>) => /hybrid/i.test(job.location);
 
 /** Whether a job's place fits the search, and how far it is from the search city when both are known. */

@@ -20,7 +20,7 @@ export async function until(fn, ms = 15000) {
   }
   throw new Error(`timed out: ${fn}`);
 }
-async function connect(url) {
+export async function connect(url) {
   const ws = new WebSocket(url);
   await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
   let id = 0;
