@@ -40,7 +40,8 @@ export async function runSearch(host: SearchHost | undefined, only?: JobSource):
     const { flagged } = await screenMatches().catch(() => ({ flagged: 0 }));
     const fakes = new Set((await db.discovered.toArray()).filter((j) => j.scamLevel === 'risk').map((j) => j.id));
     // Settings are read now, not at the start: the user may have pressed Start or Pause meanwhile.
-    const handed = await autoEnqueueNewMatches(await getSettings(), { since: startedAt });
+    // Not only this search's: matches left over when yesterday's limit was reached get their turn too.
+    const handed = await autoEnqueueNewMatches(await getSettings());
     await set({ flagged, started: handed.length });
     if (host) {
       await set({ phase: 'companies' });

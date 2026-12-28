@@ -1,6 +1,12 @@
 // Shapes passed between the background worker and the content script. Types only, so importing
 // this file never pulls shared code into content.js.
 
+/** One answer the user typed on a form, kept for the next form that asks the same. */
+export interface SavedAnswer {
+  label: string;
+  value: string | string[];
+}
+
 /** What the content script may fill from the user's saved profile. Empty string = not saved. */
 export interface FillProfile {
   fullName: string;
@@ -45,6 +51,10 @@ export interface FillProfile {
   yearOfStudy: string; // "3rd year", '' when graduated or unknown
   expectedStipend: string; // ₹ per month, digits
   availableMonths?: number; // how long the user can intern
+  /** What the user answered on earlier forms, reused when the same question comes up. */
+  saved?: SavedAnswer[];
+  /** Standing permission for a privacy notice or "my answers are true" box. Off unless the user turned it on. */
+  acceptRoutine?: boolean;
   adult?: boolean; // clearly 18 or older (has work experience, or near graduation from a degree)
 }
 
@@ -68,6 +78,9 @@ export interface AskQuestion {
   label: string;
   options: string[];
   maxLength?: number;
+  hint?: string; // small print under the question
+  previous?: string; // the answer the form refused
+  problem?: string; // what the form said about it
 }
 
 export interface AskRequest {

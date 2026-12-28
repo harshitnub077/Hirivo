@@ -62,7 +62,7 @@ await withExtension(9351, async ({ page, bg, text, click, put }) => {
   check('Connections: says who has no job listed', (await text()).includes('1 connection has no job listed'));
   await click('.track-main', 'Priya Shah');
   await sleep(300);
-  const versions = await page.run(`document.querySelectorAll('.track-body .chip').length`);
+  const versions = await page.run(`document.querySelectorAll('.track-body .grid-2 select')[0].options.length`);
   check('Connections: several messages for one person', versions >= 4 && (await page.run(`document.querySelector('.track-body textarea').value`)).startsWith('Hi Priya,'), versions);
   await click('.track-body button', 'Email');
   await sleep(300);

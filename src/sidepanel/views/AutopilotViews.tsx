@@ -4,10 +4,11 @@ import type { UserSettings } from '../../db';
 import { patchSettings } from '../../db/settings';
 import { AUTO_DEFAULTS, MAX_PER_DAY } from '../../services/autopilot/auto';
 import { allowAnySite, canReadAnySite, handToAutopilot } from '../../services/autopilot/client';
+import { AUTOMATION_DEFAULTS } from '../../services/autopilot/queue';
 import type { GoTo } from '../App';
 import { Callout, Field } from '../ui';
 
-export const AUTOMATION_DEFAULTS = { enabled: false, sendEmails: true, submitForms: true, peoplePerCompany: 2, linkedinNotes: true, autoApply: false, minScore: AUTO_DEFAULTS.minScore };
+export { AUTOMATION_DEFAULTS };
 
 const clamp = (v: string, fallback: number) => Math.max(1, Math.min(MAX_PER_DAY, Math.round(Number(v)) || fallback));
 
@@ -37,13 +38,23 @@ export function DailyLimits({ settings }: { settings: UserSettings }) {
   );
 }
 
+/** Standing permission for the two agreements nearly every form has. Off until the user turns it on. */
+export function RoutineAgreements({ settings }: { settings: UserSettings }) {
+  return (
+    <label className="opt">
+      <input type="checkbox" checked={Boolean(settings.acceptRoutine)} onChange={(e) => patchSettings({ acceptRoutine: e.target.checked })} />
+      <span><b>Accept routine boxes for me</b><small>Only “I’ve read the privacy notice” and “my answers are true”. Without this, most applications stop there for you. Anything else, such as terms, background checks or marketing, always waits for you.</small></span>
+    </label>
+  );
+}
+
 /** Settings → Automation: what Hirivo may do once Start is pressed on Home. */
 export function AutomationSettings({ settings }: { settings: UserSettings }) {
   const ap = { ...AUTOMATION_DEFAULTS, ...settings.autopilot };
   const set = (patch: Partial<typeof ap>) => patchSettings({ autopilot: { ...ap, ...patch } });
   const [anySite, setAnySite] = useState(true);
   useEffect(() => void canReadAnySite().then(setAnySite), []);
-  const Row = ({ k, title, children }: { k: 'sendEmails' | 'submitForms' | 'linkedinNotes' | 'autoApply'; title: string; children: string }) => (
+  const Row = ({ k, title, children }: { k: 'sendEmails' | 'submitForms' | 'linkedinNotes' | 'autoApply' | 'watch'; title: string; children: string }) => (
     <label className="opt">
       <input type="checkbox" checked={Boolean(ap[k])} onChange={(e) => set({ [k]: e.target.checked })} />
       <span><b>{title}</b><small>{children}</small></span>
@@ -60,6 +71,8 @@ export function AutomationSettings({ settings }: { settings: UserSettings }) {
       <Row k="autoApply" title="Take new matches by itself">After each search, new jobs above the score below. Off: only jobs you hand over.</Row>
       <Row k="sendEmails" title="Send emails">To founders, HR and hiring managers, at verified work addresses only, with your resume attached.</Row>
       <Row k="submitForms" title="Submit applications">When every required question is answered. Off: Hirivo fills the form and you press Submit.</Row>
+      <RoutineAgreements settings={settings} />
+      <Row k="watch" title="Show me each application">It opens in a tab where you can watch every answer go in, with five seconds to stop it before Submit. If you go to another tab, Hirivo carries on without pulling you back.</Row>
       <Row k="linkedinNotes" title="Write LinkedIn notes">For you to send. Hirivo never acts on LinkedIn.</Row>
       <Field label="Apply to">
         <select value={ap.jobKind ?? ''} onChange={(e) => set({ jobKind: (e.target.value || undefined) as typeof ap.jobKind })}>
@@ -78,21 +91,31 @@ export function AutomationSettings({ settings }: { settings: UserSettings }) {
   );
 }
 
-/** "Let Hirivo handle it": one job, or all saved ones, start to finish. */
-export function AutopilotButton({ jobs, settings, goTo, label = 'Handle it', className = 'btn sm', compact = false }: { jobs: { url: string; title: string; company: string }[]; settings: UserSettings; goTo: GoTo; label?: string; className?: string; compact?: boolean }) {
+/** "Apply for me": one job, or all saved ones, start to finish. */
+export function AutopilotButton({ jobs, settings, goTo, label = 'Apply for me', className = 'btn sm', compact = false }: { jobs: { url: string; title: string; company: string }[]; settings: UserSettings; goTo: GoTo; label?: string; className?: string; compact?: boolean }) {
   const [state, setState] = useState<'off' | 'taken' | 'already' | null>(null);
   const on = Boolean(settings.autopilot?.enabled);
   const hand = async () => {
-    if (!on) return setState('off');
+    if (!on && state !== 'off') return setState('off');
     setState((await handToAutopilot(jobs)) ? 'taken' : 'already');
   };
+  const ap = { ...AUTOMATION_DEFAULTS, ...settings.autopilot };
+  const does = [ap.sendEmails && 'email the hiring people', ap.submitForms ? 'fill in and submit the application' : 'fill in the application'].filter(Boolean).join(' and ');
   return (
     <>
-      <button className={className} disabled={!jobs.length || (on && state !== null)} title="Finds the founders and hiring people, writes to them, and applies" onClick={hand}>
-        <Zap /> {on && state ? (state === 'taken' ? 'On it' : 'Already on it') : label}
+      <button className={className} disabled={!jobs.length || state === 'taken' || state === 'already'} aria-expanded={!on ? state === 'off' : undefined} title="Finds the founders and hiring people, writes to them, and applies" onClick={hand}>
+        <Zap /> {state === 'taken' ? 'On it' : state === 'already' ? 'Already on it' : label}
       </button>
-      {state === 'off' && !on && (compact ? <button className="linklike small" onClick={() => goTo('home')}>Press Start first</button> : <Callout tone="caution">Hirivo is paused. <button className="linklike" onClick={() => goTo('home')}>Press Start on Home</button> first.</Callout>)}
-      {!compact && on && state && <Callout tone="ok">Follow it in <button className="linklike" onClick={() => goTo('tracker')}>Tracker</button>.</Callout>}
+      {state === 'off' && !on && (
+        <div className="note stack fade-in" style={{ flexBasis: '100%', order: 9 }}>
+          <p className="small">Hirivo is paused. For {jobs.length === 1 ? 'this job' : `these ${jobs.length} jobs`} only, it will {does}.</p>
+          <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm primary" onClick={hand}>Go ahead</button>
+            <button className="btn sm ghost" onClick={() => setState(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {!compact && (state === 'taken' || state === 'already') && <Callout tone="ok">Follow it in <button className="linklike" onClick={() => goTo('tracker')}>Tracker</button>.</Callout>}
     </>
   );
 }

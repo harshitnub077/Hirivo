@@ -9,11 +9,11 @@
 // the background worker through `AutopilotHost`, so this file can be tested without Chrome.
 // Limits that hold whatever the settings: no LinkedIn automation, verified addresses only, no
 // sentence the resume doesn't back, no consent ticked and no CAPTCHA touched for the user.
-import { db, type AutopilotJob, type JobSnapshot } from '../../db';
+import { db, type AutopilotJob, type JobSnapshot, type JobSource } from '../../db';
 import { getSettings } from '../../db/settings';
 import type { ExtractedJobData } from '../../content/extractJob';
 import { atsPosting, findCompanyDomain, type PostingDetails } from './details';
-import { jobIdOf, logStep, nextQueued, requeueStale, setJob } from './queue';
+import { AUTOMATION_DEFAULTS, jobIdOf, logStep, mayAct, nextQueued, requeueStale, setJob } from './queue';
 import { runJobChecks } from '../jobChecks';
 import { addLinkedInTasks, pickLinkedInPeople, researchPeople } from '../people';
 import { patternProof } from '../people/emailPattern';
@@ -26,14 +26,15 @@ import { companyDomainOf } from '../companyDomain';
 import { linkedInPosting } from '../discover/sources/linkedin';
 import { companyPage } from '../linkedinCompany';
 import { resolveCompanyPosting } from './resolve';
+import { canApplyAt, FORM_HOSTS, portalOf } from './hosts';
 import { isLinkedInPost } from '../contacts/linkedinPosts';
 import { FREE_EMAIL_DOMAINS } from '../scamShield';
 
 export interface ApplyReport {
-  status: 'submitted' | 'ready' | 'needs-you' | 'failed';
+  status: 'submitted' | 'ready' | 'needs-you' | 'failed' | 'paused';
   filled: number;
   written: number;
-  left: { label: string; note?: string; required: boolean }[];
+  left: { label: string; note?: string; required: boolean; once?: boolean; kind?: string; options?: string[] }[];
   needs?: string;
   tabId?: number;
   error?: string;
@@ -48,60 +49,91 @@ export interface AutopilotHost {
    * Opens the application in a background tab, fills it, and submits if `submit` and nothing needs
    * the user. Without `keepTab` the tab is closed when the user has to finish (it refills on reopen).
    */
-  apply(url: string, submit: boolean, keepTab?: boolean): Promise<ApplyReport>;
+  apply(url: string, submit: boolean, keepTab?: boolean, jobId?: string): Promise<ApplyReport>;
+  /** Shows the application's page while Hirivo is still writing to people, if the user watches. */
+  open?(url: string, jobId: string): Promise<void>;
+  /** Closes that page when the job ends before its form was reached. */
+  close?(jobId: string): Promise<void>;
   notify(title: string, message: string, jobId: string): Promise<void>;
   /** Whether the user let Hirivo read any website (company sites, careers pages). */
   canReadAnySite(): Promise<boolean>;
   sleep(ms: number): Promise<void>;
 }
 
-const FORM_HOSTS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|myworkdayjobs\.com|smartrecruiters\.com|icims\.com|recruitee\.com|bamboohr\.com|keka\.com|darwinbox\.in|zohorecruit\.(com|in)|freshteam\.com)$/;
 // Addresses Autopilot may email: given in the posting, listed publicly, in the user's own export, or in the company's
 // email format proven by real addresses at that domain. Plain guesses never.
 const VERIFIED = new Set(['in-posting', 'listed', 'from-export', 'pattern-confirmed']);
 const words = (s: string) => stripCitations(s).split(/\s+/).filter(Boolean).length;
-// Job portals: read (LinkedIn logged-out only), never applied on. The company's own board is used
-// when the same job is there.
-const PORTALS: [RegExp, string][] = [
-  [/(^|\.)linkedin\.com$/, 'LinkedIn'],
-  [/(^|\.)naukri\.com$/, 'Naukri'],
-  [/(^|\.)indeed\.com$/, 'Indeed'],
-  [/(^|\.)internshala\.com$/, 'Internshala'],
-  [/(^|\.)unstop\.com$/, 'Unstop'],
-  [/(^|\.)(foundit\.in|wellfound\.com|instahyre\.com|cutshort\.io)$/, 'the job site'],
-];
-export const portalOf = (url: string) => {
-  try {
-    const h = new URL(url).hostname;
-    return PORTALS.find(([re]) => re.test(h))?.[1];
-  } catch {
-    return undefined;
-  }
-};
+export { portalOf } from './hosts';
+/** Sources that point to a job kept somewhere else. */
+const PASSED_ON = new Set<JobSource>(['feeds', 'web', 'remotive', 'remoteok', 'himalayas', 'jobicy', 'arbeitnow', 'remotejobs']);
 /** A person doesn't send applications seconds apart: 1-3 minutes between jobs. */
 export const PACE_MS = { min: 60_000, spread: 120_000 };
 
 let running = false;
 
+/** The user pressed Pause while a job was being worked on. */
+class Paused extends Error {}
+const orPause = async (id: string) => {
+  if (!(await mayAct(id))) throw new Paused();
+};
+
+/** Waits out the gap between two applications. A job the user hands over meanwhile doesn't wait. */
+async function gap(host: AutopilotHost) {
+  const ms = PACE_MS.min + Math.random() * PACE_MS.spread;
+  const next = await nextQueued();
+  if (!next) return;
+  await db.autopilot.update(next.id, { startsAt: Date.now() + ms });
+  for (let waited = 0; waited < ms; waited += 5000) {
+    await host.sleep(Math.min(5000, ms - waited));
+    const now = await nextQueued();
+    if (!now || (now.id !== next.id && !now.auto)) break;
+  }
+  await db.autopilot.update(next.id, { startsAt: undefined });
+}
+
 /** Works through the queue one job at a time. Safe to call repeatedly; only one run at a time. */
 export async function runQueue(host: AutopilotHost): Promise<void> {
   if (running) return;
   running = true;
+  const startedAt = Date.now();
   try {
     await requeueStale();
     for (let job = await nextQueued(); job; job = await nextQueued()) {
-      const settings = await getSettings();
-      if (!settings.autopilot?.enabled) break;
+      const sent = job.emailed.length;
       try {
         await processJob(job, host);
       } catch (err: any) {
-        await logStep(job.id, `Stopped: ${err?.message || err}`, 'risk', { status: 'failed', stage: undefined });
+        if (err instanceof Paused) await logStep(job.id, 'Paused. Hirivo goes on from here when you press Start.', 'neutral', { status: 'queued', stage: undefined });
+        else await logStep(job.id, `Stopped: ${err?.message || err}`, 'risk', { status: 'failed', stage: undefined });
       }
-      if (await nextQueued()) await host.sleep(PACE_MS.min + Math.random() * PACE_MS.spread);
+      await host.close?.(job.id).catch(() => undefined);
+      const paused = (await db.autopilot.get(job.id))?.status === 'queued';
+      await db.autopilot.update(job.id, { progress: undefined, ...(paused ? {} : { watchTab: undefined }) });
+      // The wait is between things companies receive; a job that was skipped sent nothing.
+      const after = await db.autopilot.get(job.id);
+      if (after?.applied || (after?.emailed.length || 0) > sent) await gap(host);
     }
+    await summarise(host, startedAt).catch(() => undefined);
   } finally {
     running = false;
   }
+}
+
+/** One notification for a whole automatic round, instead of one per company. */
+async function summarise(host: AutopilotHost, since: number) {
+  const round = (await db.autopilot.toArray()).filter((j) => j.auto && j.updatedAt >= since);
+  const applied = round.filter((j) => j.applied).length;
+  const emailed = round.reduce((n, j) => n + j.emailed.length, 0);
+  const waiting = round.filter((j) => j.status === 'needs-you').length;
+  if (!applied && !emailed && !waiting) return;
+  const questions = new Set(round.flatMap((j) => (j.status === 'needs-you' ? (j.asks || []).map((a) => a.label.toLowerCase()) : []))).size;
+  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  await host.notify(
+    applied ? `Applied to ${n(applied, 'company', 'companies')}` : emailed ? `Wrote to ${n(emailed, 'person', 'people')}` : `${n(waiting, 'application')} waiting for you`,
+    [applied && emailed ? `Wrote to ${n(emailed, 'person', 'people')}.` : '', waiting ? `${n(waiting, 'application needs', 'applications need')} one more thing from you${questions ? `; ${n(questions, 'question')} to answer once, in Hirivo → Home` : ', in Hirivo → Home'}.` : 'Nothing needs you.'].filter(Boolean).join(' '),
+    'round'
+  );
 }
 
 async function readPosting(item: AutopilotJob, host: AutopilotHost, canRead: boolean): Promise<{ details: PostingDetails; hints: string[] } | null> {
@@ -123,7 +155,7 @@ async function readPosting(item: AutopilotJob, host: AutopilotHost, canRead: boo
     if (!li) return null;
     // The company's own LinkedIn page gives its real website, better than a guess from its name.
     const page = await companyPage(li.companyUrl).catch(() => undefined);
-    return { details: { title: li.title, company: li.company, location: li.location, description: li.description, postedAt: li.postedAt, poster: li.poster, applyUrl: li.applyUrl && FORM_HOSTS.test(new URL(li.applyUrl).hostname) ? li.applyUrl : item.url }, hints: page?.website ? [page.website] : [] };
+    return { details: { title: li.title, company: li.company, location: li.location, description: li.description, postedAt: li.postedAt, poster: li.poster, applyUrl: li.applyUrl && canApplyAt(li.applyUrl, canRead) ? li.applyUrl : item.url }, hints: page?.website ? [page.website] : [] };
   }
   if (!canRead && !FORM_HOSTS.test(new URL(item.url).hostname) && !portalOf(item.url)) return null;
   const page = await host.readPage(item.url);
@@ -138,21 +170,24 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
   const id = item.id;
   const stage = (text: string) => setJob(id, { status: 'working', stage: text });
   const settings = await getSettings();
-  const ap = settings.autopilot!;
+  const ap = { ...AUTOMATION_DEFAULTS, ...settings.autopilot };
+  await setJob(id, { startsAt: undefined, progress: undefined });
   // LinkedIn's job page doesn't say "remote"; the search that found it does.
-  const foundRemote = (await db.discovered.toArray()).some((d) => d.remote && jobIdOf(d.url) === id);
+  const found = (await db.discovered.toArray()).find((d) => jobIdOf(d.url) === id);
+  const foundRemote = Boolean(found?.remote);
 
   // Portals are never applied on. Use the company's own posting when the same job is there.
+  // The same for sites and posts that only pass jobs on: applying on the company's own board is surer.
   const portal = portalOf(item.url);
-  if (portal) {
+  if (portal || (found && PASSED_ON.has(found.source) && !FORM_HOSTS.test(new URL(item.url).hostname))) {
     const known = (await db.jobs.get(id))?.atsUrl;
     let target = known && FORM_HOSTS.test(new URL(known).hostname) ? known : undefined;
     if (!target) {
       await stage(`Looking for this job on ${item.company}’s own board`);
-      const found = await resolveCompanyPosting(item.company, item.title).catch(() => null);
-      if (found) {
-        target = found.url;
-        await logStep(id, `Found it on ${item.company}’s own ${found.ats[0].toUpperCase()}${found.ats.slice(1)} board, so Hirivo can apply there.`, 'ok');
+      const own = await resolveCompanyPosting(item.company, item.title).catch(() => null);
+      if (own) {
+        target = own.url;
+        await logStep(id, `Found it on ${item.company}’s own ${own.ats[0].toUpperCase()}${own.ats.slice(1)} board, so Hirivo can apply there.`, 'ok');
       }
     }
     if (target) {
@@ -195,7 +230,7 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
   };
   const { job: checked, fitError } = await runJobChecks(job, { resume, facts, settings });
   await db.jobs.put(checked);
-  await setJob(id, { companyDomain: domain });
+  await setJob(id, { companyDomain: domain, formUrl: canApplyAt(details.applyUrl, canRead) ? details.applyUrl : undefined });
   await logStep(
     id,
     [
@@ -221,6 +256,9 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
     await logStep(id, `Skipped: ${checked.ghostReasons?.[0] || 'the role looks closed on the company’s own board.'}`, 'caution', { status: 'skipped', stage: undefined });
     return;
   }
+
+  await orPause(id);
+  if (ap.watch !== false && canApplyAt(details.applyUrl, canRead)) await host.open?.(details.applyUrl, id).catch(() => undefined);
 
   // ---- people, emails and LinkedIn notes ----
   const emailed: string[] = [...item.emailed];
@@ -278,6 +316,7 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
             break;
           }
           if (i > 0) await host.sleep(30_000 + Math.random() * 60_000); // a person doesn't send five emails in one second
+          await orPause(id);
           await stage(`Emailing ${d.recipient.name || d.recipient.email}`);
           const sent = await host.sendEmail({ to: d.recipient.email, subject: d.subject, body: stripCitations(d.body), attachResume: true });
           const record = await recordOutreach({
@@ -315,33 +354,38 @@ export async function processJob(item: AutopilotJob, host: AutopilotHost): Promi
     if (emailed.length) await markApplied(item.url);
     return;
   }
-  if (!FORM_HOSTS.test(new URL(applyUrl).hostname)) {
+  if (!canApplyAt(applyUrl, canRead)) {
     const where = portalOf(applyUrl);
     const needs = where ? `Apply on ${where}` : 'Apply on the company site';
-    await logStep(id, where ? `${needs} yourself (Hirivo doesn’t apply on job portals): ${applyUrl}` : `Apply on their site: ${applyUrl}`, 'caution', { status: 'needs-you', needs, stage: undefined });
+    await logStep(id, where ? `${needs} yourself (Hirivo doesn’t apply on job portals): ${applyUrl}` : `Apply on their site: ${applyUrl}${canRead ? '' : '. Allow Hirivo to read websites in Settings → Automation and it can fill this in too.'}`, 'caution', { status: 'needs-you', needs, stage: undefined });
     // Automatic hand-overs are summed up after each search instead of one notification per job.
     if (!item.auto) await host.notify(`${details.company}: ${needs.toLowerCase()}`, emailed.length ? `Emailed ${emailed.length} ${emailed.length === 1 ? 'person' : 'people'}. The application isn't on a form Hirivo can fill.` : `The application isn't on a form Hirivo can fill.`, id);
     return;
   }
-  await stage('Filling the application');
+  await orPause(id);
+  await stage('Filling in the application');
   // Automatic runs close the tab when it needs the user, so tabs don't pile up; it refills on reopen.
-  const report = await host.apply(applyUrl, ap.submitForms, !item.auto);
+  const report = await host.apply(applyUrl, ap.submitForms, !item.auto, id);
+  if (report.status === 'paused') throw new Paused();
   const summary = `Filled ${report.filled} answers${report.written ? `, wrote ${report.written} from your resume` : ''}.`;
   if (report.status === 'submitted') {
     await logStep(id, `${summary} Submitted.`, 'ok', { status: 'done', applied: true, stage: undefined, needs: undefined });
     await markApplied(item.url, applyUrl);
-    await host.notify(`Applied to ${details.company}`, `${details.title}. ${summary}${emailed.length ? ` Emailed ${emailed.length}.` : ''}`, id);
+    if (!item.auto) await host.notify(`Applied to ${details.company}`, `${details.title}. ${summary}${emailed.length ? ` Emailed ${emailed.length}.` : ''}`, id);
   } else if (report.status === 'failed') {
     await logStep(id, `Couldn’t fill the form: ${report.error || 'unknown error'}.`, 'risk', { status: 'failed', stage: undefined, tabId: report.tabId });
   } else {
     const needs = report.status === 'ready' ? 'Press Submit' : report.needs || 'Finish the form';
-    await logStep(id, `${summary} ${needs}${report.left.filter((l) => l.required).length ? `: ${report.left.filter((l) => l.required).map((l) => l.label).slice(0, 3).join('; ')}` : ''}.`, 'caution', {
+    const required = report.left.filter((l) => l.required);
+    await logStep(id, `${summary} ${needs}${required.length ? `: ${required.map((l) => l.label).slice(0, 3).join('; ')}` : ''}.`, 'caution', {
       status: 'needs-you',
       needs,
       stage: undefined,
       tabId: report.tabId,
+      asks: required.filter((l) => l.once).map((l) => ({ label: l.label, kind: l.kind || 'text', options: l.options || [] })),
+      asksOnly: required.length > 0 && required.every((l) => l.once),
     });
-    await host.notify(`${details.company}: one step left`, `${needs}. The form is open in a tab and everything else is filled.`, id);
+    if (!item.auto) await host.notify(`${details.company}: one step left`, `${needs}. The form is open in a tab and everything else is filled.`, id);
   }
 }
 

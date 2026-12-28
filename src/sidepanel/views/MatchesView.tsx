@@ -217,7 +217,7 @@ export function MatchesView({ settings, watchlist, hasResume, pageBar, goTo }: {
       ) : (
         <>
           {filter === 'saved' && saved.length > 1 && (
-            <AutopilotButton jobs={saved.map((j) => ({ url: j.url, title: j.title, company: j.company }))} settings={settings} goTo={goTo} label={`Let Hirivo handle all ${saved.length}`} className="btn primary block" />
+            <AutopilotButton jobs={saved.map((j) => ({ url: j.url, title: j.title, company: j.company }))} settings={settings} goTo={goTo} label={`Apply to all ${saved.length} for me`} className="btn primary block" />
           )}
           {loaded && shown.length === 0 && !covered && !running && filter === 'new' ? null : loaded && shown.length === 0 && running && filter === 'new' && !narrowed && !q ? (
             <SkeletonRows />

@@ -174,6 +174,9 @@ export type JobSource =
   | 'remotejobs'
   | 'github' // internship lists kept by students
   | 'thehub'
+  | 'boards' // companies' own boards, learned from links everywhere
+  | 'feeds' // smaller remote-job sites with a feed
+  | 'web' // posts and articles
   | 'posts' // LinkedIn hiring posts found on the web, each opened and checked
   | 'page';
 
@@ -384,6 +387,12 @@ export interface LLMCacheItem {
   expiresAt: number;
 }
 
+export interface OpenAsk {
+  label: string;
+  kind: string;
+  options: string[];
+}
+
 /** One job handed to Autopilot: research, checks, emails and the application, start to finish. */
 export interface AutopilotJob {
   id: string;
@@ -398,8 +407,15 @@ export interface AutopilotJob {
   applied?: boolean;
   needs?: string; // what the user has to do, when status is needs-you
   tabId?: number; // the application tab left open for the user
+  asks?: OpenAsk[]; // questions the form still wants that the user can answer once, for every form
+  asksOnly?: boolean; // nothing else is in the way, so an answer lets Hirivo finish
   force?: boolean; // run even if the checks say skip
   auto?: boolean; // taken from a search by "Take new matches by itself", not handed over by the user
+  solo?: boolean; // the user handed over just this one while Hirivo is paused
+  formUrl?: string; // where the application form is, when it isn't on the posting
+  watchTab?: number; // the tab it is being worked on in, for the user to watch
+  progress?: { done: number; total: number; now?: string }; // the form being filled right now
+  startsAt?: number; // when it is due to begin, while Hirivo waits between applications
   createdAt: number;
   updatedAt: number;
 }
@@ -458,6 +474,7 @@ export interface UserSettings {
   willingToRelocate?: 'yes' | 'no';
   howDidYouHear?: string;
   languages?: string; // comma-separated
+  acceptRoutine?: boolean; // standing permission: privacy notices and "my answers are true" boxes, nothing else
   eeoDecline?: boolean; // answer diversity questions with "decline to self-identify"
   // Campus and Indian-portal answers. Blank = derive from the resume where possible, else ask.
   major?: string; // branch / specialisation
@@ -471,6 +488,7 @@ export interface UserSettings {
   availableMonths?: number; // internship availability
   search?: SearchProfile;
   matchKind?: 'internship' | 'fulltime'; // which matches to show; unset = both
+  messageLength?: 'brief' | 'standard'; // how long messages to connections are (default standard)
   autopilot?: {
     enabled: boolean;
     sendEmails: boolean; // to verified addresses only, through the user's Gmail
@@ -480,6 +498,7 @@ export interface UserSettings {
     autoApply?: boolean; // hand new matches from each search to Autopilot
     minScore?: number; // the lowest match score handed over automatically (default 60)
     jobKind?: 'internship' | 'fulltime'; // take only these; unset = whatever the search finds
+    watch?: boolean; // open each application in a tab the user can watch, filled in at a readable pace (default on)
     dailyLimit?: number; // most jobs handed over automatically per day, 1-100 (default 100)
   };
 }
@@ -501,6 +520,29 @@ export interface LinkedInTask {
   autopilot?: boolean;
 }
 
+/** An answer the user typed on an application form, reused when another form asks the same. */
+export interface AnswerMemory {
+  id: string; // the question's words, normalised
+  label: string;
+  value: string | string[];
+  savedAt: number;
+}
+
+/** A company's own job board, learned from a link in a list, a post or a job site, and read directly from then on. */
+export interface CompanyBoard {
+  id: string; // `${ats}:${slug}`
+  ats: BoardAts;
+  slug: string;
+  name?: string;
+  seenIn: string; // where the link was, e.g. "Hacker News"
+  addedAt: number;
+  checkedAt?: number;
+  misses: number; // times in a row it was gone or empty
+  hits: number; // roles it has given that fit the user
+  jobs?: import('../services/discover/types').RawJob[]; // its open roles that someone in India could take
+}
+export type BoardAts = 'greenhouse' | 'lever' | 'ashby' | 'recruitee' | 'personio' | 'workable' | 'smartrecruiters' | 'teamtailor';
+
 export class HirivoDatabase extends Dexie {
   resumes!: EntityTable<ResumeRecord, 'id'>;
   facts!: EntityTable<ResumeFact, 'id'>;
@@ -521,6 +563,8 @@ export class HirivoDatabase extends Dexie {
   linkedinTasks!: EntityTable<LinkedInTask, 'id'>;
   searchRun!: EntityTable<SearchRun, 'id'>;
   companyPages!: EntityTable<CompanyPage, 'id'>;
+  answers!: EntityTable<AnswerMemory, 'id'>;
+  boards!: EntityTable<CompanyBoard, 'id'>;
 
   constructor() {
     super('HirivoDB');
@@ -567,6 +611,8 @@ export class HirivoDatabase extends Dexie {
     this.version(9).stores({ searchRun: 'id' });
     // v10: public LinkedIn company pages for the companies in the user's matches.
     this.version(10).stores({ companyPages: 'id, readAt' });
+    // v11: answers the user gave on forms, and company job boards learned from links.
+    this.version(11).stores({ answers: 'id, savedAt', boards: 'id, ats, checkedAt' });
   }
 }
 

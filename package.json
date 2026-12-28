@@ -1,7 +1,7 @@
 {
   "name": "hirivo",
   "displayName": "Hirivo: Real Jobs, Right People",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": true,
   "description": "Checks if a job is real, tells you honestly if you fit, finds who to message, and writes outreach that sounds like you.",
   "type": "module",
@@ -18,6 +18,8 @@
     "check": "npm run lint && npm test && npm run build && npm run test:smoke",
     "test:smoke": "node tests/e2e/smoke.mjs",
     "test:search": "node tests/e2e/search.mjs",
+    "test:forms": "node tests/e2e/forms.mjs",
+    "test:watch": "node tests/e2e/watch.mjs",
     "test:e2e": "node tests/e2e/run.mjs",
     "test:live": "vitest run --config vitest.live.config.ts"
   },

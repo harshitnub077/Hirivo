@@ -91,6 +91,7 @@ export function buildFillProfile(settings: UserSettings | null, resumeText = '',
     howDidYouHear: settings?.howDidYouHear || '',
     languages: list(settings?.languages),
     eeoDecline: Boolean(settings?.eeoDecline),
+    acceptRoutine: Boolean(settings?.acceptRoutine),
     resumeText: resumeText.toLowerCase(),
     city: parts[0] || city?.name || '',
     state: settings?.state || (parts.length >= 2 && !/india|united|usa|uk/i.test(parts[1]) ? parts[1] : (city && CITY_STATE[city.name]) || ''),
@@ -169,7 +170,7 @@ export async function sourceForUrl(pageUrl: string): Promise<string | undefined>
   const opened = (await db.discovered.where('status').anyOf('applying', 'saved', 'new').toArray()).find((j) => key(j.url) === k);
   if (!opened) return undefined;
   if (opened.source === 'page') return /linkedin/.test(opened.sourceLabel) ? 'LinkedIn' : /naukri/.test(opened.sourceLabel) ? 'Naukri' : /indeed/.test(opened.sourceLabel) ? 'Indeed' : 'Job board';
-  if (opened.source === 'watchlist' || opened.source === 'yc') return 'Company website';
+  if (opened.source === 'watchlist' || opened.source === 'boards' || opened.source === 'yc') return 'Company website';
   if (opened.source === 'hn') return 'Hacker News';
   return opened.sourceLabel ? `${opened.sourceLabel} (job board)` : 'Job board';
 }

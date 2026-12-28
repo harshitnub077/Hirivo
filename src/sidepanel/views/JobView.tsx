@@ -111,7 +111,7 @@ export function JobView({ job, onReread, scanning, onUpdateJob, settings, resume
       </div>
       {error && <Callout tone="caution">{error}</Callout>}
 
-      <AutopilotButton className="btn primary lg block" jobs={[{ url: job.atsUrl || job.url, title: job.title, company: job.company }]} settings={settings} goTo={goTo} label="Let Hirivo handle it" />
+      <AutopilotButton className="btn primary lg block" jobs={[{ url: job.atsUrl || job.url, title: job.title, company: job.company }]} settings={settings} goTo={goTo} label="Apply for me" />
 
       <div className="folds">
         <Fold icon={<Users />} title="People to write to" open>

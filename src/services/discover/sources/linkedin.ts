@@ -137,6 +137,7 @@ export function parseLinkedInPosting(html: string, now = Date.now()) {
   if (!title || !company) return null;
   const markup = doc.querySelector('.show-more-less-html__markup');
   markup?.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+  markup?.querySelectorAll('li, p, div').forEach((e) => e.append('\n')); // or one bullet runs into the next
   const posted = parsePostedDate(text('.posted-time-ago__text'), now);
   const criteria = Object.fromEntries(
     Array.from(doc.querySelectorAll('.description__job-criteria-item')).map((li) => [li.querySelector('h3')?.textContent?.trim().toLowerCase() || '', li.querySelector('span')?.textContent?.trim() || ''])

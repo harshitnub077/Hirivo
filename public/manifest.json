@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hirivo: Real Jobs, Right People",
   "short_name": "Hirivo",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "Finds internships and jobs near you on LinkedIn, Naukri and more, emails the right people, and fills every application for you.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -72,7 +72,24 @@
     "https://jobs.smartrecruiters.com/*",
     "https://remotejobs.org/*",
     "https://raw.githubusercontent.com/*",
-    "https://thehub.io/*"
+    "https://thehub.io/*",
+    "https://api.smartrecruiters.com/*",
+    "https://*.recruitee.com/*",
+    "https://*.teamtailor.com/*",
+    "https://*.jobs.personio.de/*",
+    "https://weworkremotely.com/*",
+    "https://www.realworkfromanywhere.com/*",
+    "https://nodesk.co/*",
+    "https://remotefirstjobs.com/*",
+    "https://jobspresso.co/*",
+    "https://api.cryptojobslist.com/*",
+    "https://www.workingnomads.com/*",
+    "https://api.bsky.app/*",
+    "https://mastodon.social/*",
+    "https://foundthejob.com/*",
+    "https://freshershunt.in/*",
+    "https://offcampusjobs4u.com/*",
+    "https://fresheropenings.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -116,7 +133,10 @@
         "https://*.darwinbox.in/*",
         "https://*.zohorecruit.com/*",
         "https://*.zohorecruit.in/*",
-        "https://*.freshteam.com/*"
+        "https://*.freshteam.com/*",
+        "https://*.teamtailor.com/*",
+        "https://*.jobs.personio.de/*",
+        "https://*.jobs.personio.com/*"
       ],
       "js": [
         "content.js"

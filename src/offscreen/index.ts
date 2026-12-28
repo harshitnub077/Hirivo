@@ -19,7 +19,9 @@ function ask<T>(message: Record<string, unknown>): Promise<T> {
 const host: AutopilotHost = {
   readPage: (url) => ask<{ page: ExtractedJobData | null }>({ action: 'AP_READ_PAGE', url }).then((r) => r.page),
   sendEmail: (m) => ask<{ draftId: string; threadId: string }>({ action: 'AP_SEND', ...m }),
-  apply: (url, submit, keepTab = true) => ask<ApplyReport>({ action: 'AP_APPLY', url, submit, keepTab }),
+  apply: (url, submit, keepTab = true, jobId) => ask<ApplyReport>({ action: 'AP_APPLY', url, submit, keepTab, jobId }),
+  open: (url, jobId) => ask({ action: 'AP_OPEN', url, jobId }).then(() => undefined),
+  close: (jobId) => ask({ action: 'AP_CLOSE', jobId }).then(() => undefined),
   notify: (title, message, jobId) => ask({ action: 'AP_NOTIFY', title, message, jobId }).then(() => undefined),
   canReadAnySite: () => ask<{ ok: boolean }>({ action: 'AP_CAN_READ' }).then((r) => Boolean(r?.ok)),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

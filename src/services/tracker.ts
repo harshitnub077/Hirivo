@@ -82,5 +82,7 @@ export function buildTracker({ autopilot, outreach, notes, discovered }: Tracker
         ? r.auto!.status === 'queued' ? 'Waiting its turn' : `${r.auto!.stage || 'Working'}…`
         : did || r.auto?.steps.at(-1)?.text || (r.messages.length ? 'Closed' : r.notes.length ? 'LinkedIn note ready' : '');
   }
-  return [...rows.values()].sort((a, b) => b.at - a.at);
+  // Among those that wait for the user: a nearly finished form first, applying somewhere from scratch last.
+  const rank = (r: TrackerRow) => (r.stage !== 'needs-you' ? 0 : /^Apply (?:on|at)\b/.test(r.need?.text || '') ? 1 : -1);
+  return [...rows.values()].sort((a, b) => (a.stage === 'needs-you' && b.stage === 'needs-you' ? rank(a) - rank(b) : 0) || b.at - a.at);
 }
